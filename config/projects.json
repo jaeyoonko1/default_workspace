@@ -1,0 +1,17 @@
+{
+  "projects": {
+    "MI_Planner": {
+      "path": "C:\\CODEX\\MI_Planner",
+      "description": "로컬 MI 업무 시스템 (이미 존재하는 Git 저장소)",
+      "test_command": "py -3.11 -m pytest -q",
+      "priority_docs": [
+        "AGENTS.md",
+        "docs/VOC.md",
+        "docs/DESIGN.md",
+        "docs/WORKLOG.md"
+      ],
+      "company_data_allowed": false
+    }
+  }
+}
+

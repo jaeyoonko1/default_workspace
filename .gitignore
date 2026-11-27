@@ -1,0 +1,8 @@
+worktrees/
+runs/
+handoffs/
+__pycache__/
+.pytest_cache/
+config/projects.local.json
+*.pyc
+
