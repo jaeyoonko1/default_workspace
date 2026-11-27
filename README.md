@@ -1,24 +1,24 @@
-# AI Engineering Workspace
+# 0. Workspace — 집 전용 공장
 
-독립 프로젝트를 함께 운영하는 로컬 작업 폴더다. 공통 정본은 `AGENTS.md`, 역할과 승인 흐름은 `docs/WORKFLOW.md`에 있다. 제품 계약과 실행·검증 명령은 대상 저장소에서 확인한다.
+repo 하나만 받아도 사내 에이전트가 이어서 일하도록, 이식형 규약을 만들고 배포하고 검사한다. 회사 PC에는 이 폴더가 없다.
 
-## 시작
-
-1. Workspace CLI를 쓸 프로젝트의 확인된 Git 루트를 `config/projects.json`에 등록한다. Orca 등록부는 별도로 관리한다.
-2. 이 폴더에서 `py -3 scripts/workspace.py doctor` 또는 `00_진단.bat`을 실행한다.
-3. 총괄이 과제 ID·기준 커밋·권한·담당을 정한 다음 Orca 또는 Workspace CLI 중 하나로 작업 트리를 준비한다.
-
-```powershell
-py -3 scripts/workspace.py start MI_Planner V-012 claude --ux
-py -3 scripts/workspace.py review MI_Planner V-012 codex --from claude
-py -3 scripts/workspace.py handoff MI_Planner V-012 claude --summary "변경 내용" --tests "검증 결과" --next "후속 작업"
+```
+rules/common.md        공통 규칙 원본 (40줄 이내, AGENTS.md 마커 구간에 복사됨)
+templates/repo/        새 repo용 최소 세트 (AGENTS, CLAUDE, docs/CURRENT·DECISIONS·WORKLOG·AGENT_TASKS)
+config/projects.json   등록된 프로젝트와 로컬 경로
+scripts/workspace.py   CLI (tests/가 검증)
+docs/                  WORKFLOW(집 운영 흐름), PROJECT_RULES_TRANSFER(SAT/KLARF/WLI 규칙 초안)
+_archive/              정리한 옛 문서·프롬프트
 ```
 
-명령의 프로젝트와 작업 ID는 예시다. `start` 전 기준 HEAD를 확인한다. 생성 브리프를 채우고 해당 작업 트리에서 실행한다. `--ux`는 UX 기록 양식을 만든다. `review`는 구현 커밋을 분리 체크아웃한다. 추가 리뷰의 스냅샷은 `docs/WORKFLOW.md`를 따른다. `handoff`는 보고를 저장한다.
+```powershell
+py -3 scripts/workspace.py new-project 이름 [--legacy]   # 템플릿 설치 + 등록 (--legacy: 조사 전용 지시문)
+py -3 scripts/workspace.py sync [프로젝트|--all] [--apply] # 마커 구간만 갱신, 기본 dry-run, 커밋 안 함
+py -3 scripts/workspace.py portability-check 프로젝트     # 집 경로·Orca·슬랙·URL·깨진 참조·CURRENT 점검
+py -3 scripts/workspace.py cold-start-pack 프로젝트       # 빈 clone + 콜드스타트 지시문·채점표 (에이전트 실행 안 함)
+py -3 scripts/workspace.py doctor | status 프로젝트        # 환경·worktree 확인
+py -3 scripts/workspace.py start|review|handoff ...       # 작업 worktree, 리뷰 스냅샷, 인수인계 기록
+```
 
-## 찾을 곳
-
-- `prompts/`의 파일은 역할이나 검증 조건에 맞춰 선택한다. 일반 Markdown 경로로 연결한다.
-- `templates/UX_EXPERIMENT.md`는 UX 실험용 양식이다. `docs/UX_OPERATING_MODEL.md`는 탐색 배경이다.
-- `runs/`, `handoffs/`, `worktrees/`는 CLI 실행 결과다. `WORKSPACE_MAP.html`과 두 진단·설계 배경 문서는 초기 예시를 담고 있다.
-- 설치 검토가 필요한 때만 `skills/CATALOG.md`를 연다.
+권장 순서: `new-project` → repo에서 AGENTS.md 전용 규칙 채우기 → `portability-check` → 커밋 → `cold-start-pack`으로 새 에이전트 시험 → GitHub private.
+`sync --apply` 후에는 해당 repo에서 diff를 보고 직접 커밋한다. 테스트: `py -3 -m pytest -q`.

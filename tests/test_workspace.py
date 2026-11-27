@@ -55,7 +55,9 @@ class WorkspaceTests(unittest.TestCase):
                 self.assertIn("fixture / V-012", ux_plan.read_text(encoding="utf-8"))
                 single_prompt = root / "runs" / "fixture" / "V-012-claude-PROMPT.md"
                 self.assertTrue(single_prompt.exists())
-                self.assertIn("UX_DISCOVERY.md", single_prompt.read_text(encoding="utf-8"))
+                prompt_text = single_prompt.read_text(encoding="utf-8")
+                self.assertIn("UX_DISCOVERY.md", prompt_text)
+                self.assertNotIn("IMPLEMENT.md", prompt_text)
                 self.assertEqual(workspace.git("status", "--porcelain", repo=repo).stdout.strip(), "")
                 self.assertEqual(workspace.git("branch", "--show-current", repo=repo).stdout.strip(), "main")
                 self.assertEqual(workspace.main(["start", "fixture", "V-012", "claude"]), 2)

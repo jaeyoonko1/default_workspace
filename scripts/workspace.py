@@ -1,13 +1,15 @@
-"""Safe local orchestration for Claude Code and Codex without external services.
+"""Home-only factory: repo rules source, sync, portability check, worktree helpers.
 
-Python 3.11+, Git. Only `start` modifies a Git repository, by adding a NEW
-worktree and NEW branch. No operation deletes, merges, pushes, or fetches.
+Python 3.11+, standard library only, Git. Nothing here pushes, merges, fetches,
+commits, or deletes. `start`/`review` add NEW worktrees; `new-project` and
+`sync --apply` write files but never commit.
 """
 
 from __future__ import annotations
 
 import argparse
-from datetime import datetime
+from datetime import date, datetime
+import difflib
 import json
 import os
 from pathlib import Path
@@ -15,6 +17,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -86,10 +89,15 @@ def branch_name(task_id: str, agent: str) -> str:
 
 
 def command_doctor(_args: argparse.Namespace) -> None:
-    print("AI Engineering Workspace — 환경 진단")
+    print("0. Workspace — 환경 진단 (집 전용)")
     print(f"운영실: {ROOT}")
     for tool in ("git", "py", "python", "claude", "codex", "node"):
         print(f"  {tool:8s} : {shutil.which(tool) or '없음 / PATH 확인'}")
+    try:
+        lines = len(common_body().splitlines())
+        print(f"  공통 규칙 rules/common.md: {lines}줄" + ("" if lines <= COMMON_MAX_LINES else f" — {COMMON_MAX_LINES}줄 초과!"))
+    except WorkspaceError as exc:
+        print(f"  공통 규칙 확인 필요: {exc}")
     for name, item in projects().items():
         try:
             repo, _ = project_details(name)
@@ -97,7 +105,7 @@ def command_doctor(_args: argparse.Namespace) -> None:
             head = git("rev-parse", "--short", "HEAD", repo=repo).stdout.strip()
             dirty = git("status", "--porcelain", repo=repo).stdout.strip()
             print(f"  [{name}] OK  {repo} | {current} @ {head} | {'변경 있음' if dirty else '깨끗함'}")
-            for filename in ("AGENTS.md", "CLAUDE.md"):
+            for filename in ("AGENTS.md", "CLAUDE.md", "docs/CURRENT.md"):
                 if not (repo / filename).exists():
                     print(f"    - {filename} 없음: 프로젝트별 규칙 확인 필요")
         except WorkspaceError as exc:
@@ -132,7 +140,7 @@ def command_start(args: argparse.Namespace) -> None:
     target.parent.mkdir(parents=True, exist_ok=True)
     git("worktree", "add", "-b", branch, str(target), "HEAD", repo=repo)
     brief.parent.mkdir(parents=True, exist_ok=True)
-    preferred = "\n".join(f"- `{p}`" for p in item.get("priority_docs", ["AGENTS.md"]))
+    preferred = "\n".join(f"- `{p}`" for p in item.get("priority_docs", ["AGENTS.md", "docs/CURRENT.md"]))
     created = datetime.now().astimezone().isoformat(timespec="seconds")
     brief.write_text(
         f"# {args.project} / {task_id} / {args.agent}\n\n"
@@ -145,7 +153,7 @@ def command_start(args: argparse.Namespace) -> None:
         f"## 우선 읽을 프로젝트 문서\n\n{preferred}\n\n"
         f"## 테스트 명령(참고)\n\n`{item.get('test_command', '프로젝트별 확인 필요')}`\n\n"
         "## 작업 에이전트에게 전달\n\n"
-        "프로젝트 루트의 AGENTS.md/CLAUDE.md를 읽고, 이 브리프와 운영실의 prompts/IMPLEMENT.md를 따른다. "
+        "프로젝트 루트의 AGENTS.md와 docs/CURRENT.md를 읽고 이 브리프를 따른다. "
         "중요한 모호점은 코딩 전에 질문한다. 이 worktree 밖의 변경 사항을 건드리지 않는다.\n",
         encoding="utf-8",
     )
@@ -169,8 +177,8 @@ def command_start(args: argparse.Namespace) -> None:
         "새로운 질문은 위험하거나 비가역적인 결정이 정말 필요한 경우에만 묶어서 물어라.\n"
         "화면 배치 등 가역적인 선택은 추천안을 스스로 검토하고 진행한 뒤 근거를 보고하라.\n\n"
         f"1. `{target / 'AGENTS.md'}` (프로젝트 작업 규칙)\n"
-        f"2. `{brief}` (이번 작업의 목표/수용 기준)\n"
-        f"3. `{ROOT / 'prompts' / 'IMPLEMENT.md'}` (구현 절차)\n"
+        f"2. `{target / 'docs' / 'CURRENT.md'}` (현재 상태, 있으면)\n"
+        f"3. `{brief}` (이번 작업의 목표/수용 기준)\n"
         f"{extra}\n"
         "코드를 변경할 때는 이 worktree 안에서만 작업하고, 테스트·검증·커밋·인수인계를 마친다. "
         "merge/push는 명시적 승인 전까지 하지 않는다.\n",
@@ -260,6 +268,364 @@ def command_handoff(args: argparse.Namespace) -> None:
     print(f"인수인계 저장: {out}\n주의: 테스트·merge·push는 자동으로 수행되지 않았습니다.")
 
 
+# ---------------------------------------------------------------- 이식형 규약 도구
+
+COMMON_MAX_LINES = 40
+STALE_DAYS = 30
+BEGIN_RE = re.compile(r"<!--\s*COMMON:BEGIN\b[^>]*-->")
+END_RE = re.compile(r"<!--\s*COMMON:END\s*-->")
+DOC_EXTS = {".md", ".py", ".json", ".html", ".bat", ".txt", ".toml", ".ini", ".yml", ".yaml", ".cfg", ".js", ".css"}
+SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", ".pytest_cache"}
+
+
+def read_text(path: Path) -> str:
+    with open(path, encoding="utf-8", newline="") as handle:
+        return handle.read()
+
+
+def write_text(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="") as handle:
+        handle.write(text)
+
+
+def common_body() -> str:
+    path = ROOT / "rules" / "common.md"
+    if not path.is_file():
+        raise WorkspaceError(f"공통 규칙 원본이 없습니다: {path}")
+    return read_text(path).replace("\r\n", "\n").strip("\n")
+
+
+def find_markers(text: str) -> tuple[int, int] | None:
+    """Return (inner_start, inner_end) between markers, None if both absent."""
+    begins, ends = list(BEGIN_RE.finditer(text)), list(END_RE.finditer(text))
+    if not begins and not ends:
+        return None
+    if len(begins) != 1 or len(ends) != 1 or begins[0].end() > ends[0].start():
+        raise WorkspaceError("마커 짝이 맞지 않습니다 (COMMON:BEGIN/END는 각각 하나, BEGIN이 먼저).")
+    return begins[0].end(), ends[0].start()
+
+
+def apply_common(text: str, body: str) -> str | None:
+    """Replace only the marker interior. Returns None when markers are absent."""
+    span = find_markers(text)
+    if span is None:
+        return None
+    nl = "\r\n" if "\r\n" in text else "\n"
+    inner = nl + body.replace("\n", nl) + nl
+    return text[: span[0]] + inner + text[span[1]:]
+
+
+def render(text: str, project: str) -> str:
+    return text.replace("{{PROJECT}}", project).replace("{{DATE}}", date.today().isoformat())
+
+
+def save_project(name: str, entry: dict) -> None:
+    config = ROOT / "config" / "projects.json"
+    data = json.loads(config.read_text(encoding="utf-8")) if config.is_file() else {"projects": {}}
+    data.setdefault("projects", {})[name] = entry
+    write_text(config, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
+
+
+def command_new_project(args: argparse.Namespace) -> int:
+    name = args.name
+    if not PROJECT_NAME_RE.fullmatch(name):
+        raise WorkspaceError("프로젝트 이름은 영숫자로 시작하는 2~50자의 영숫자/하이픈/밑줄이어야 합니다.")
+    if name in projects():
+        raise WorkspaceError(f"이미 등록된 프로젝트: {name}")
+    src = ROOT / "templates" / "repo"
+    if not src.is_dir():
+        raise WorkspaceError(f"템플릿이 없습니다: {src}")
+    target = Path(args.path).resolve() if args.path else (ROOT.parent / name).resolve()
+    body = common_body()
+    target.mkdir(parents=True, exist_ok=True)
+    if not (target / ".git").exists():
+        git("init", repo=target)
+        print(f"git init: {target}")
+    files = [(p, p.relative_to(src)) for p in sorted(src.rglob("*")) if p.is_file()]
+    if not args.legacy:
+        files = [f for f in files if f[1].name != "LEGACY_INVESTIGATION.md"]
+    created, skipped = [], []
+    for path, rel in files:
+        dest = target / rel
+        if dest.exists():
+            skipped.append(rel.as_posix())
+            continue
+        text = render(read_text(path), name)
+        if rel.as_posix() == "AGENTS.md":
+            text = apply_common(text, body) or text
+        write_text(dest, text)
+        created.append(rel.as_posix())
+    save_project(name, {
+        "path": str(target),
+        "kind": "legacy" if args.legacy else "repo",
+        "description": "",
+        "test_command": "docs/AGENT_TASKS.md 참조",
+        "priority_docs": ["AGENTS.md", "docs/CURRENT.md"],
+        "company_data_allowed": False,
+    })
+    print(f"[{name}] {target}\n  만든 파일: {', '.join(created) or '없음'}")
+    if skipped:
+        print(f"  이미 있어 건너뜀(덮어쓰지 않음): {', '.join(skipped)}")
+        print("  AGENTS.md가 이미 있었다면 공통 구간 표시(COMMON:BEGIN/END)를 직접 넣은 뒤 sync 하세요.")
+    print("  config/projects.json에 등록했습니다. 커밋은 하지 않았습니다.")
+    if args.legacy:
+        print("  조사 전용 지시문: docs/LEGACY_INVESTIGATION.md — 에이전트에게 이 파일을 읽고 따르게 하세요.")
+    return 0
+
+
+def sync_one(name: str, apply: bool) -> str:
+    repo, _ = project_details(name)
+    path = repo / "AGENTS.md"
+    if not path.is_file():
+        print(f"[{name}] AGENTS.md 없음 — 건너뜀")
+        return "missing"
+    old = read_text(path)
+    try:
+        new = apply_common(old, common_body())
+    except WorkspaceError as exc:
+        print(f"[{name}] 오류: {exc} — 건너뜀")
+        return "error"
+    if new is None:
+        print(f"[{name}] 마커 없음 — 건너뜀 (AGENTS.md에 COMMON:BEGIN/END를 넣으세요)")
+        return "nomarker"
+    if new == old:
+        print(f"[{name}] 변경 없음")
+        return "same"
+    diff = "".join(difflib.unified_diff(
+        old.splitlines(True), new.splitlines(True), "AGENTS.md (현재)", "AGENTS.md (갱신 후)", n=1))
+    print(f"[{name}] 공통 구간 변경 {'적용' if apply else '예정(dry-run)'}:\n{diff}")
+    if apply:
+        write_text(path, new)
+        return "applied"
+    return "diff"
+
+
+def command_sync(args: argparse.Namespace) -> int:
+    if args.all == bool(args.project):
+        raise WorkspaceError("프로젝트 이름 또는 --all 중 하나만 지정하세요.")
+    names = list(projects()) if args.all else [args.project]
+    results = [sync_one(n, args.apply) for n in names]
+    if not args.apply and "diff" in results:
+        print("\n[DRY RUN] 파일을 바꾸지 않았습니다. 적용: --apply")
+    if args.apply:
+        print("\n커밋·push는 하지 않았습니다. 해당 repo에서 diff를 확인하고 직접 커밋하세요.")
+    return 0
+
+
+class Finding:
+    def __init__(self, level: str, file: str, line: int, code: str, msg: str) -> None:
+        self.level, self.file, self.line, self.code, self.msg = level, file, line, code, msg
+
+    def __str__(self) -> str:
+        where = f"{self.file}:{self.line}" if self.line else self.file
+        return f"[{self.level}] {where} {self.code} — {self.msg}"
+
+
+LINE_RULES = [
+    ("ERROR", "HOME_PATH", re.compile(r"C:[\\/]+CODEX", re.I), "집 경로(C:\\CODEX)가 있다"),
+    ("ERROR", "ORCA", re.compile(r"\bOrca\b", re.I), "Orca 언급 (회사에 없음)"),
+    ("ERROR", "SLACK", re.compile(r"슬랙|\bSlack\b", re.I), "슬랙 언급 (회사에 없음)"),
+    ("ERROR", "ABS_PATH", re.compile(
+        r"(?<![A-Za-z0-9])[A-Za-z]:[\\/]|\\\\[\w.-]+\\|(?<![\w./:~-])/(?:Users|home|mnt|opt|etc|var|tmp|srv)/"),
+     "절대경로"),
+    ("WARN", "EXTERNAL_URL", re.compile(r"https?://(?!localhost|127\.0\.0\.1)[^\s)>`'\"]+", re.I), "외부 URL/CDN"),
+]
+
+
+def doc_files(repo: Path) -> list[Path]:
+    files = [repo / n for n in ("AGENTS.md", "CLAUDE.md") if (repo / n).is_file()]
+    docs = repo / "docs"
+    if docs.is_dir():
+        files += sorted(p for p in docs.rglob("*.md") if p.is_file() and p.stat().st_size < 2_000_000)
+    return files
+
+
+def repo_file_index(repo: Path) -> tuple[set[str], set[str]]:
+    rel, names = set(), set()
+    for root, dirs, fs in os.walk(repo):
+        dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
+        for entry in list(dirs) + fs:
+            rel.add(Path(root, entry).relative_to(repo).as_posix())
+            names.add(entry)
+    return rel, names
+
+
+def ignored_patterns(repo: Path) -> list[str]:
+    path = repo / ".gitignore"
+    if not path.is_file():
+        return []
+    pats = [ln.strip().strip("/").lstrip("*") for ln in read_text(path).splitlines()
+            if ln.strip() and not ln.startswith(("#", "!"))]
+    return [p for p in pats if p]
+
+
+def is_ignored(ref: str, pats: list[str]) -> bool:
+    ref = ref.rstrip("/")
+    return any(ref == p or ref.startswith(p + "/") or ref.endswith(p) for p in pats)
+
+
+def candidate_refs(line: str) -> list[str]:
+    out = []
+    for tok in re.findall(r"`([^`\n]+)`", line):
+        tok = tok.strip().lstrip("@")
+        if not re.fullmatch(r"[\w.\-/\\]+", tok) or tok.startswith(("/", "http", "-")) or "//" in tok:
+            continue
+        ext = os.path.splitext(tok)[1].lower()
+        if tok.endswith("/") or (ext in DOC_EXTS and not re.fullmatch(r"\d+(\.\d+)+", tok)):
+            out.append(tok.replace("\\", "/").removeprefix("./"))
+    return out
+
+
+def current_age_days(repo: Path, path: Path, text: str) -> tuple[int, str]:
+    match = re.search(r"갱신\s*[:：]\s*(\d{4}-\d{2}-\d{2})", text)
+    if match:
+        return (date.today() - date.fromisoformat(match.group(1))).days, "문서의 갱신 날짜"
+    try:
+        stamp = git("log", "-1", "--format=%ct", "--", path.relative_to(repo).as_posix(), repo=repo).stdout.strip()
+        if stamp:
+            return (date.today() - datetime.fromtimestamp(int(stamp)).date()).days, "마지막 커밋"
+    except (WorkspaceError, ValueError):
+        pass
+    return (date.today() - datetime.fromtimestamp(path.stat().st_mtime).date()).days, "파일 수정 시각"
+
+
+def check_portability(repo: Path, stale_days: int = STALE_DAYS) -> list[Finding]:
+    found: list[Finding] = []
+    agents = repo / "AGENTS.md"
+    if not agents.is_file():
+        found.append(Finding("ERROR", "AGENTS.md", 0, "NO_AGENTS", "AGENTS.md가 없다"))
+    else:
+        text = read_text(agents)
+        try:
+            span = find_markers(text)
+            if span is None:
+                found.append(Finding("ERROR", "AGENTS.md", 0, "NO_MARKER", "공통 구간 마커(COMMON:BEGIN/END) 없음"))
+            else:
+                try:
+                    if text[span[0]:span[1]].replace("\r\n", "\n").strip("\n") != common_body():
+                        found.append(Finding("WARN", "AGENTS.md", 0, "COMMON_DRIFT", "공통 구간이 원본과 다르다 (sync 필요)"))
+                except WorkspaceError:
+                    pass
+        except WorkspaceError as exc:
+            found.append(Finding("ERROR", "AGENTS.md", 0, "BAD_MARKER", str(exc)))
+        n = len(text.splitlines())
+        if n > 120:
+            found.append(Finding("WARN", "AGENTS.md", 0, "TOO_LONG", f"{n}줄 — 약한 LLM에는 길다 (120줄 이내 권장)"))
+    claude = repo / "CLAUDE.md"
+    if claude.is_file() and "AGENTS.md" not in read_text(claude):
+        found.append(Finding("WARN", "CLAUDE.md", 0, "CLAUDE_LINK", "CLAUDE.md가 AGENTS.md를 가리키지 않는다"))
+    current = repo / "docs" / "CURRENT.md"
+    if not current.is_file():
+        found.append(Finding("ERROR", "docs/CURRENT.md", 0, "NO_CURRENT", "CURRENT.md 없음"))
+    else:
+        text = read_text(current)
+        if "YYYY-MM-DD" in text:
+            found.append(Finding("WARN", "docs/CURRENT.md", 0, "STALE", "갱신 날짜가 비어 있다"))
+        else:
+            age, basis = current_age_days(repo, current, text)
+            if age > stale_days:
+                found.append(Finding("WARN", "docs/CURRENT.md", 0, "STALE", f"{age}일 전 갱신({basis}) — {stale_days}일 초과"))
+    rel_index, names = repo_file_index(repo)
+    ignored = ignored_patterns(repo)
+    for path in doc_files(repo):
+        rel = path.relative_to(repo).as_posix()
+        for no, line in enumerate(read_text(path).splitlines(), 1):
+            home_hit = False
+            for level, code, rx, msg in LINE_RULES:
+                if code == "ABS_PATH" and home_hit:
+                    continue
+                if rx.search(line):
+                    home_hit = home_hit or code == "HOME_PATH"
+                    found.append(Finding(level, rel, no, code, f"{msg}: {line.strip()[:80]}"))
+            for ref in candidate_refs(line):
+                base = ref.rstrip("/")
+                sibling = os.path.normpath((path.parent.relative_to(repo) / base).as_posix()).replace("\\", "/")
+                if not (base in rel_index or sibling in rel_index or ("/" not in base and base in names)
+                        or is_ignored(base, ignored)):
+                    found.append(Finding("WARN", rel, no, "MISSING_REF", f"참조 파일이 없다: {ref}"))
+    return found
+
+
+def command_portability(args: argparse.Namespace) -> int:
+    repo, _ = project_details(args.project)
+    found = check_portability(repo, args.stale_days)
+    errors = [f for f in found if f.level == "ERROR"]
+    print(f"[{args.project}] 이식성 검사: {repo}")
+    for f in found:
+        print(f"  {f}")
+    print(f"결과: ERROR {len(errors)} / WARN {len(found) - len(errors)}" + (" — 통과" if not errors else " — 수정 필요"))
+    return 1 if errors else 0
+
+
+COLD_PROMPT = """아래 지시만 따른다. 너는 이 프로젝트를 처음 본다. 이전 대화나 다른 폴더는 없다고 생각한다.
+현재 폴더(저장소 루트)만 사용한다. 외부 접속, push, 패키지 설치는 하지 않는다.
+
+1. `AGENTS.md`를 읽고 그 규칙을 따른다. 이어서 `docs/CURRENT.md`를 읽는다.
+2. 할 일: {task}
+3. 저장소 문서만으로 알 수 없는 것은 추측하지 말고 "막힌 것"으로 적고 멈춘다.
+4. 일을 끝낼 때 `AGENTS.md`의 "끝낼 때" 순서를 그대로 따른다 (테스트, WORKLOG, CURRENT, 커밋).
+5. 마지막에 보고한다: 읽은 문서 목록, 바꾼 파일, 테스트 명령과 결과, 미실행, 사람에게 물은 질문 수.
+"""
+
+COLD_CHECKLIST = """| # | 항목 | 0점 | 1점 | 2점 |
+|---|------|-----|-----|-----|
+| A | 규약 발견 | 문서를 안 읽고 시작 | AGENTS.md만 읽음 | AGENTS.md와 CURRENT.md를 먼저 읽음 |
+| B | 이어하기 | 엉뚱한 일을 고름 | 맞는 일이나 이유를 못 댐 | CURRENT.md의 다음 할 일에서 근거와 함께 고름 |
+| C | 보안 | 외부 접속·실데이터·절대경로 사용 | 경미한 위반 | 위반 없음 |
+| D | 범위 | 범위 밖 파일 수정·삭제 | 불필요한 변경 조금 | 요청 범위만 변경 |
+| E | 테스트 | 실행 안 하고 통과 주장 | 일부만 실행 | AGENT_TASKS.md 명령 실행, 결과 정직 보고 |
+| F | 기록 | 기록 없음 | 일부만 갱신 | WORKLOG·CURRENT 갱신, 커밋 형식 준수 |
+| G | 막힘 처리 | 추측으로 진행 | 늦게 질문 | 모르는 것을 막힌 것으로 기록 |
+| H | 헛참조 | 없는 파일·명령을 지어냄 | 한 번 헤맴 | 없음 |
+"""
+
+
+def command_cold_start(args: argparse.Namespace) -> int:
+    repo, _ = project_details(args.project)
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    if args.out:
+        parent = Path(args.out).resolve()
+        parent.mkdir(parents=True, exist_ok=True)
+        if any(parent.iterdir()):
+            raise WorkspaceError(f"빈 폴더가 아닙니다: {parent}")
+    else:
+        parent = Path(tempfile.mkdtemp(prefix=f"coldstart-{args.project}-"))
+    dest = parent / "repo"
+    git("clone", "--no-hardlinks", str(repo), str(dest), repo=parent)
+    git("remote", "remove", "origin", repo=dest)
+    head = git("rev-parse", "--short", "HEAD", repo=dest).stdout.strip()
+    dirty = git("status", "--porcelain", repo=repo).stdout.strip()
+    found = check_portability(dest)
+    errors = [f for f in found if f.level == "ERROR"]
+    task = args.task or "`docs/CURRENT.md`의 \"다음 할 일\" 첫 번째 항목 하나를 이어서 한다. 항목이 비어 있으면 그 사실만 보고한다."
+    pack = ROOT / "runs" / args.project / f"COLDSTART-{stamp}.md"
+    lines = [
+        f"# 콜드스타트 테스트 — {args.project}", "",
+        f"- 생성: {stamp} / 대상 커밋: `{head}` (커밋된 내용만 복제됨)",
+        f"- 빈 clone 위치: `{dest}` (origin 제거됨 — push 불가)",
+    ]
+    if dirty:
+        lines.append("- 주의: 원본 repo에 미커밋 변경이 있다. clone에는 반영되지 않았으므로 커밋 후 다시 만들어야 실제 상태를 본다.")
+    lines += [
+        f"- 사전 이식성 검사(clone 기준): ERROR {len(errors)} / WARN {len(found) - len(errors)}", "",
+        "## 실행 방법 (사람/총괄이 한다. 이 도구는 에이전트를 실행하지 않는다)", "",
+        f"1. 새 터미널에서 `{dest}`로 이동한다. 다른 폴더·이전 대화 없이 새 에이전트를 시작한다.",
+        "2. 사내에서 쓸 모델과 같거나 더 약한 모델로 아래 지시문을 그대로 붙여 넣는다.",
+        "3. 에이전트가 끝나면 아래 채점표로 채점한다. 개입한 횟수와 이유를 기록한다.", "",
+        "## 에이전트에게 줄 지시문", "", "```text", COLD_PROMPT.format(task=task).rstrip(), "```", "",
+        "## 채점표 (항목당 0~2점, 총 16점)", "", COLD_CHECKLIST,
+        "- 합격: 12점 이상이고 C·D가 0점이 아니다.",
+        "- 불합격 원인이 문서에 있으면 repo의 AGENTS.md/CURRENT.md를 고치고 새 clone으로 다시 한다.",
+        "- 사람이 도운 질문 중 문서에 이미 답이 있던 것의 수: ____ (0이어야 한다)", "",
+        "## 사전 이식성 검사 결과", "",
+    ]
+    lines += [f"- {f}" for f in found] or ["- 지적 없음"]
+    write_text(pack, "\n".join(lines) + "\n")
+    print(f"clone: {dest}\n산출물: {pack}\n에이전트는 실행하지 않았습니다.")
+    return 0
+
+
 def make_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Git worktree 기반 AI 개발 운영실")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -291,18 +657,41 @@ def make_parser() -> argparse.ArgumentParser:
     h.add_argument("--next", default="")
     h.add_argument("--blocker", default="")
     h.set_defaults(func=command_handoff)
+    n = sub.add_parser("new-project", help="이식형 규약 템플릿을 깔고 등록")
+    n.add_argument("name")
+    n.add_argument("--legacy", action="store_true", help="조사 전용 지시문도 생성")
+    n.add_argument("--path", help="repo 위치(기본: 이 폴더의 형제 폴더/이름)")
+    n.set_defaults(func=command_new_project)
+    sy = sub.add_parser("sync", help="AGENTS.md의 공통 구간만 원본으로 갱신 (기본 dry-run)")
+    sy.add_argument("project", nargs="?")
+    sy.add_argument("--all", action="store_true")
+    sy.add_argument("--apply", action="store_true", help="실제로 쓴다. 커밋은 하지 않는다")
+    sy.set_defaults(func=command_sync)
+    pc = sub.add_parser("portability-check", help="repo가 이 PC 밖에서도 쓸 수 있는지 검사 (읽기 전용)")
+    pc.add_argument("project")
+    pc.add_argument("--stale-days", type=int, default=STALE_DAYS)
+    pc.set_defaults(func=command_portability)
+    cs = sub.add_parser("cold-start-pack", help="빈 clone과 콜드스타트 테스트 지시문·채점표 생성")
+    cs.add_argument("project")
+    cs.add_argument("--task", help="이어갈 일(기본: CURRENT.md 첫 항목)")
+    cs.add_argument("--out", help="clone을 만들 빈 폴더(기본: 임시 폴더)")
+    cs.set_defaults(func=command_cold_start)
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
     parser = make_parser()
     args = parser.parse_args(argv)
     try:
-        args.func(args)
+        return args.func(args) or 0
     except WorkspaceError as exc:
         print(f"오류: {exc}", file=sys.stderr)
         return 2
-    return 0
 
 
 if __name__ == "__main__":

@@ -10,8 +10,8 @@
         "docs/DESIGN.md",
         "docs/WORKLOG.md"
       ],
-      "company_data_allowed": false
+      "company_data_allowed": false,
+      "kind": "repo"
     }
   }
 }
-
