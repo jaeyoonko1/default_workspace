@@ -9,7 +9,7 @@
 - 공통 규칙 원본은 `rules/common.md` 하나, 40줄 이내. 프로젝트 전용 규칙은 넣지 않는다 (`docs/PROJECT_RULES_TRANSFER.md`).
 - `sync`는 기본 dry-run이다. 적용해도 커밋·push는 하지 않는다. 마커 밖은 건드리지 않는다.
 - 이 공장 repo에는 실제 사내 자료·도메인 규칙·로컬 경로를 커밋하지 않는다. `config/projects.local.json`은 PC별 Git 비추적 파일이다. 비밀(토큰·키)을 기록에 쓰지 않는다.
-- 회사 프로젝트의 원격은 사내 승인 Git(`github.samsungds.com`) 또는 로컬 Git만 허용한다. 원격 등록·push는 자동으로 하지 않는다.
+- 회사 프로젝트의 원격은 회사 정책상 승인된 내부 Git 또는 로컬 Git만 허용한다. 내부 호스트명은 이 공개 저장소에 기록하지 않는다. 원격 등록·push는 자동으로 하지 않는다.
 - push·PR·배포·외부 게시는 재윤의 승인이 있어야 한다. 강제 push, `reset --hard`, 광범위 삭제는 금지다.
 - 작업 ID 하나당 구현 worktree·브랜치 하나. 리뷰는 라운드별로 별도 스냅샷을 남긴다. 승인된 범위만 바꾸고 기존 파일과 Git 이력을 보존한다.
 - Legacy는 `inspect-legacy`로 먼저 읽기 전용 진단한다. `new-project --mode inplace`는 변경 목록을 보여준 후 명시적 승인이 있어야 한다.

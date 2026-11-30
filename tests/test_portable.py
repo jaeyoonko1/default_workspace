@@ -107,7 +107,7 @@ class PortableTests(unittest.TestCase):
         cmd("git", "init", cwd=source)
         cmd("git", "config", "user.name", "Test", cwd=source)
         cmd("git", "config", "user.email", "a@example.invalid", cwd=source)
-        cmd("git", "remote", "add", "origin", "https://github.samsungds.com/example/secret.git", cwd=source)
+        cmd("git", "remote", "add", "origin", "https://git.internal.example.invalid/example/secret.git", cwd=source)
         (source / "app.py").write_text("print('source')\n", encoding="utf-8")
         (source / ".env").write_text("TOKEN=secret\n", encoding="utf-8")
         (source / "raw.tif").write_bytes(b"data")
