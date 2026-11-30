@@ -1,4 +1,4 @@
-"""Home-only factory: repo rules source, sync, portability check, worktree helpers.
+"""Home/company factory: portable repo rules, safe adoption and worktree helpers.
 
 Python 3.11+, standard library only, Git. Nothing here pushes, merges, fetches,
 commits, or deletes. `start`/`review` add NEW worktrees; `new-project` and
@@ -14,6 +14,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -21,6 +22,7 @@ import tempfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
+LOCAL_PROJECTS = "projects.local.json"
 TASK_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{1,39}$")
 PROJECT_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{1,49}$")
 
@@ -45,14 +47,16 @@ def git(*args: str, repo: Path, check: bool = True) -> subprocess.CompletedProce
 
 
 def projects() -> dict[str, dict]:
-    config = ROOT / "config" / "projects.json"
+    config = ROOT / "config" / LOCAL_PROJECTS
+    if not config.exists():
+        return {}
     try:
         content = json.loads(config.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
-        raise WorkspaceError(f"config/projects.json 확인 필요: {exc}") from exc
+        raise WorkspaceError(f"config/{LOCAL_PROJECTS} 확인 필요: {exc}") from exc
     data = content.get("projects")
     if not isinstance(data, dict):
-        raise WorkspaceError("projects.json의 'projects'는 객체여야 합니다.")
+        raise WorkspaceError(f"{LOCAL_PROJECTS}의 'projects'는 객체여야 합니다.")
     return data
 
 
@@ -67,7 +71,7 @@ def project_details(name: str) -> tuple[Path, dict]:
         raise WorkspaceError("프로젝트 이름이 안전한 파일 이름 형식이 아닙니다.")
     item = projects().get(name)
     if not isinstance(item, dict):
-        raise WorkspaceError(f"등록되지 않은 프로젝트: {name}. config/projects.json에서 등록하세요.")
+        raise WorkspaceError(f"등록되지 않은 프로젝트: {name}. new-project로 등록하세요.")
     raw = item.get("path", "")
     if not isinstance(raw, str) or not raw.strip():
         raise WorkspaceError(f"{name}의 path가 비어 있습니다.")
@@ -81,7 +85,16 @@ def project_details(name: str) -> tuple[Path, dict]:
 
 
 def worktree_path(name: str, task_id: str, agent: str) -> Path:
-    return ROOT / "worktrees" / name / f"{agent}-{task_id}"
+    outside = ROOT.parent / f"{ROOT.name}_worktrees" / name / f"{agent}-{task_id}"
+    old = ROOT / "worktrees" / name / f"{agent}-{task_id}"
+    return old if old.exists() and not outside.exists() else outside
+
+
+def review_path(name: str, task_id: str, reviewer: str, round_number: int) -> Path:
+    suffix = "" if round_number == 1 else f"-r{round_number}"
+    outside = ROOT.parent / f"{ROOT.name}_worktrees" / name / f"{reviewer}-review-{task_id}{suffix}"
+    old = ROOT / "worktrees" / name / f"{reviewer}-review-{task_id}{suffix}"
+    return old if old.exists() and not outside.exists() else outside
 
 
 def branch_name(task_id: str, agent: str) -> str:
@@ -89,7 +102,7 @@ def branch_name(task_id: str, agent: str) -> str:
 
 
 def command_doctor(_args: argparse.Namespace) -> None:
-    print("0. Workspace — 환경 진단 (집 전용)")
+    print("0. Workspace — 환경 진단 (집/회사 공용)")
     print(f"운영실: {ROOT}")
     for tool in ("git", "py", "python", "claude", "codex", "node"):
         print(f"  {tool:8s} : {shutil.which(tool) or '없음 / PATH 확인'}")
@@ -212,8 +225,12 @@ def command_review(args: argparse.Namespace) -> None:
     if git("status", "--porcelain", repo=source).stdout.strip():
         raise WorkspaceError("구현 worktree에 미커밋 변경이 있습니다. 커밋 후 리뷰 스냅샷을 만드세요.")
     sha = git("rev-parse", "HEAD", repo=source).stdout.strip()
-    target = ROOT / "worktrees" / args.project / f"{args.reviewer}-review-{task_id}"
-    brief = ROOT / "runs" / args.project / f"{task_id}-{args.reviewer}-review.md"
+    round_number = getattr(args, "round_number", 1)
+    if round_number < 1:
+        raise WorkspaceError("리뷰 라운드는 1 이상이어야 합니다.")
+    suffix = "" if round_number == 1 else f"-r{round_number}"
+    target = review_path(args.project, task_id, args.reviewer, round_number)
+    brief = ROOT / "runs" / args.project / f"{task_id}-{args.reviewer}-review{suffix}.md"
     if target.exists() or brief.exists():
         raise WorkspaceError("리뷰 폴더/브리프가 이미 있습니다. 기존 리뷰부터 확인하세요.")
     print(f"리뷰 대상: {branch} @ {sha[:12]}\n리뷰 폴더: {target}")
@@ -224,7 +241,7 @@ def command_review(args: argparse.Namespace) -> None:
     git("worktree", "add", "--detach", str(target), sha, repo=repo)
     brief.parent.mkdir(parents=True, exist_ok=True)
     brief.write_text(
-        f"# 리뷰 / {args.project} / {task_id}\n\n"
+        f"# 리뷰 / {args.project} / {task_id} / round {round_number}\n\n"
         f"- 원래 구현자: `{args.implementer}`\n- 리뷰어: `{args.reviewer}`\n"
         f"- 대상 커밋: `{sha}`\n- 구현 브랜치: `{branch}`\n"
         f"- 리뷰 폴더(detached): `{target}`\n\n"
@@ -241,7 +258,7 @@ def command_review(args: argparse.Namespace) -> None:
 
 def command_handoff(args: argparse.Namespace) -> None:
     task_id = valid_task_id(args.task_id)
-    repo, _ = project_details(args.project)
+    repo, item = project_details(args.project)
     target = worktree_path(args.project, task_id, args.agent)
     if not target.is_dir():
         raise WorkspaceError(f"작업 worktree가 없습니다: {target}")
@@ -252,6 +269,34 @@ def command_handoff(args: argparse.Namespace) -> None:
     sha = git("rev-parse", "HEAD", repo=target).stdout.strip()
     dirty = git("status", "--porcelain", repo=target).stdout.strip()
     out = ROOT / "handoffs" / args.project / f"{task_id}-{args.agent}.md"
+    test_result = args.tests or "미기재 / 미검증"
+    failed = False
+    if getattr(args, "run_tests", False):
+        command = item.get("test_command", "")
+        if not isinstance(command, str) or not command.strip():
+            raise WorkspaceError("실행할 test_command가 없습니다. 등록 시 --test-command를 지정하세요.")
+        if getattr(args, "timeout", 300) < 1:
+            raise WorkspaceError("테스트 타임아웃은 1초 이상이어야 합니다.")
+        # On Windows CreateProcess accepts a complete quoted command line;
+        # shlex can corrupt backslashes in quoted Windows executable paths.
+        argv = command if os.name == "nt" else shlex.split(command)
+        if not argv:
+            raise WorkspaceError("test_command가 비어 있습니다.")
+        try:
+            result = subprocess.run(argv, cwd=target, text=True, capture_output=True,
+                                    timeout=getattr(args, "timeout", 300), check=False)
+            exit_code = result.returncode
+            output = result.stdout + ("\n[stderr]\n" + result.stderr if result.stderr else "")
+        except subprocess.TimeoutExpired as exc:
+            exit_code, output = 124, f"타임아웃 ({exc.timeout}초)"
+        except OSError as exc:
+            exit_code, output = 127, f"실행 실패: {exc}"
+        failed = exit_code != 0
+        log = out.with_suffix(".test.log")
+        log.parent.mkdir(parents=True, exist_ok=True)
+        write_text(log, f"HEAD: {sha}\n명령: {command}\n종료 코드: {exit_code}\n\n{output}")
+        test_result = (f"- 명령: `{command}`\n- HEAD: `{sha}`\n- 종료 코드: {exit_code}\n"
+                       f"- 로그(공장 로컬 전용): `{log}`\n- 결과: {'실패' if failed else '통과'}")
     out.parent.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now().astimezone().isoformat(timespec="seconds")
     out.write_text(
@@ -260,12 +305,13 @@ def command_handoff(args: argparse.Namespace) -> None:
         f"- working tree: {'미커밋 변경 있음' if dirty else '깨끗함'}\n"
         f"- 경로: `{target}`\n\n"
         f"## 수행 내용 (담당자 보고)\n{args.summary}\n\n"
-        f"## 테스트 (담당자 보고; 이 명령은 테스트를 실행하지 않음)\n{args.tests or '미기재 / 미검증'}\n\n"
+        f"## 테스트 ({'자동 실행' if getattr(args, 'run_tests', False) else '담당자 보고; 이 명령은 테스트를 실행하지 않음'})\n{test_result}\n\n"
         f"## 남은 위험·막힘\n{args.blocker or '미기재'}\n\n"
         f"## 다음 단계\n{args.next or '리뷰와 수동 수용 검증 후 merge 여부 결정'}\n",
         encoding="utf-8",
     )
-    print(f"인수인계 저장: {out}\n주의: 테스트·merge·push는 자동으로 수행되지 않았습니다.")
+    print(f"인수인계 저장: {out}\n테스트: {test_result}\nmerge·push는 수행되지 않았습니다.")
+    return 1 if failed else 0
 
 
 # ---------------------------------------------------------------- 이식형 규약 도구
@@ -321,14 +367,111 @@ def render(text: str, project: str) -> str:
 
 
 def save_project(name: str, entry: dict) -> None:
-    config = ROOT / "config" / "projects.json"
+    config = ROOT / "config" / LOCAL_PROJECTS
     data = json.loads(config.read_text(encoding="utf-8")) if config.is_file() else {"projects": {}}
     data.setdefault("projects", {})[name] = entry
     write_text(config, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
 
 
+def command_register_project(args: argparse.Namespace) -> int:
+    """Register an already-managed repository without writing to that repository."""
+    if not PROJECT_NAME_RE.fullmatch(args.name):
+        raise WorkspaceError("프로젝트 이름 형식이 올바르지 않습니다.")
+    if args.name in projects():
+        raise WorkspaceError(f"이미 등록된 프로젝트: {args.name}")
+    target = Path(args.path).expanduser().resolve()
+    if not target.is_dir():
+        raise WorkspaceError(f"프로젝트 폴더를 찾을 수 없습니다: {target}")
+    git_top = git("rev-parse", "--show-toplevel", repo=target).stdout.strip()
+    if Path(git_top).resolve() != target:
+        raise WorkspaceError(f"Git 저장소 루트를 지정해야 합니다: {git_top}")
+    save_project(args.name, {
+        "path": str(target), "kind": "repo", "description": "",
+        "test_command": args.test_command or "",
+        "priority_docs": ["AGENTS.md", "docs/CURRENT.md"],
+        "company_data_allowed": False,
+    })
+    print(f"[{args.name}] 로컬 등록 완료: {target} (원본 파일·Git 변경 없음)")
+    return 0
+
+
+COPY_SKIP_DIRS = {".git", ".venv", "venv", "node_modules", "__pycache__",
+                  ".pytest_cache", ".mypy_cache", ".idea", "build", "dist"}
+COPY_SKIP_NAMES = {".git", ".env", "credentials.json", "secrets.json", "id_rsa", "id_ed25519"}
+COPY_SKIP_SUFFIXES = {".pem", ".p12", ".pfx", ".key", ".db", ".sqlite", ".sqlite3",
+                      ".datx", ".tif", ".tiff", ".log"}
+
+
+def inspect_legacy(source: Path) -> list[Path]:
+    """Read-only summary; never execute or import code from the source."""
+    if not source.is_dir() or source == ROOT:
+        raise WorkspaceError(f"유효한 기존 프로젝트 폴더가 아닙니다: {source}")
+    status = git("rev-parse", "--show-toplevel", repo=source, check=False)
+    if status.returncode == 0:
+        top = Path(status.stdout.strip()).resolve()
+        if top != source:
+            raise WorkspaceError(f"Git 저장소 루트를 선택하세요: {top}")
+        print(f"Git 저장소 감지: {source} (기존 Git 이력 유지 가능)")
+    else:
+        print(f"Git 없음: {source} (원본 분석 단계에서는 git init하지 않음)")
+    files, skipped = legacy_file_plan(source)
+    print(f"Legacy 파일: 복사 대상 {len(files)}개 / 제외 {len(skipped)}개")
+    if skipped:
+        print("제외 예시: " + ", ".join(p.as_posix() for p in skipped[:12]))
+    print("[READ ONLY] 파일·Git·설정은 변경하지 않았습니다.")
+    return files
+
+
+def legacy_file_plan(source: Path) -> tuple[list[Path], list[Path]]:
+    include, skip = [], []
+    for folder, dirs, files in os.walk(source, followlinks=False):
+        parent = Path(folder)
+        safe_dirs = []
+        for name in sorted(dirs):
+            path = parent / name
+            if name in COPY_SKIP_DIRS or path.is_symlink():
+                skip.append(path.relative_to(source))
+            else:
+                safe_dirs.append(name)
+        dirs[:] = safe_dirs
+        for name in sorted(files):
+            path = parent / name
+            rel = path.relative_to(source)
+            if (path.is_symlink() or name in COPY_SKIP_NAMES or name.startswith(".env.")
+                    or path.suffix.lower() in COPY_SKIP_SUFFIXES or path.stat().st_size > 20_000_000):
+                skip.append(rel)
+            else:
+                include.append(rel)
+    return include, skip
+
+
+def confirm_change(target: Path, additions: list[str], initialize_git: bool, yes: bool) -> None:
+    print(f"기존 폴더: {target}")
+    print("새로 추가할 문서: " + (", ".join(additions) or "없음"))
+    print("Git 초기화: " + ("필요" if initialize_git else "불필요"))
+    print("기존 파일은 덮어쓰지 않고, 커밋·push는 수행하지 않습니다.")
+    if yes:
+        return
+    if not sys.stdin.isatty():
+        raise WorkspaceError("기존 폴더 변경은 명시적 --yes가 필요합니다. 먼저 inspect-legacy로 확인하세요.")
+    if input("적용을 승인하면 APPLY 입력: ").strip() != "APPLY":
+        raise WorkspaceError("사용자가 변경을 승인하지 않았습니다.")
+
+
+def choose_mode() -> str:
+    print("프로젝트 시작 방식을 선택하세요:\n  1) 새 빈 프로젝트\n  2) 기존 코드 복제 → 새 프로젝트 [추천]\n  3) 기존 프로젝트 폴더에 직접 적용")
+    answer = input("선택 [2]: ").strip() or "2"
+    modes = {"1": "fresh", "2": "copy", "3": "inplace"}
+    if answer not in modes:
+        raise WorkspaceError("1, 2, 3 중 하나를 선택하세요.")
+    return modes[answer]
+
+
 def command_new_project(args: argparse.Namespace) -> int:
-    name = args.name
+    mode = getattr(args, "mode", None)
+    if mode is None:
+        mode = choose_mode() if sys.stdin.isatty() else "fresh"
+    name = args.name or (input("새 프로젝트 이름: ").strip() if sys.stdin.isatty() else "")
     if not PROJECT_NAME_RE.fullmatch(name):
         raise WorkspaceError("프로젝트 이름은 영숫자로 시작하는 2~50자의 영숫자/하이픈/밑줄이어야 합니다.")
     if name in projects():
@@ -336,15 +479,48 @@ def command_new_project(args: argparse.Namespace) -> int:
     src = ROOT / "templates" / "repo"
     if not src.is_dir():
         raise WorkspaceError(f"템플릿이 없습니다: {src}")
-    target = Path(args.path).resolve() if args.path else (ROOT.parent / name).resolve()
+    raw_source = getattr(args, "source", None)
+    if mode in ("copy", "inplace") and not (raw_source or (mode == "inplace" and args.path)):
+        if not sys.stdin.isatty():
+            raise WorkspaceError("Legacy 방식은 --source 또는 --path에 기존 폴더를 지정하세요.")
+        raw_source = input("기존 프로젝트 폴더 경로: ").strip()
+    source = Path(raw_source).expanduser().resolve() if raw_source else None
+    target = (source if mode == "inplace" and not args.path else
+              Path(args.path).expanduser().resolve() if args.path else (ROOT.parent / name).resolve())
+    if target == ROOT or target == ROOT.parent or ROOT.is_relative_to(target):
+        raise WorkspaceError("공장 또는 공장 상위 폴더는 프로젝트 대상으로 사용할 수 없습니다.")
+    if mode in ("copy", "inplace"):
+        if source is None:
+            source = target
+        if mode == "inplace" and target != source:
+            raise WorkspaceError("직접 적용은 --source와 --path가 같은 폴더여야 합니다.")
+        inspect_legacy(source)
+    if mode == "copy":
+        if target.exists() or target.is_relative_to(source) or source.is_relative_to(target):
+            raise WorkspaceError("복제 대상은 원본과 분리된, 아직 존재하지 않는 새 폴더여야 합니다.")
+    elif mode == "fresh" and target.exists():
+        raise WorkspaceError("이미 존재하는 폴더입니다. --mode inplace 또는 다른 새 경로를 선택하세요.")
     body = common_body()
-    target.mkdir(parents=True, exist_ok=True)
-    if not (target / ".git").exists():
+    files = [(p, p.relative_to(src)) for p in sorted(src.rglob("*")) if p.is_file()]
+    is_legacy = mode != "fresh" or getattr(args, "legacy", False)
+    if not is_legacy:
+        files = [f for f in files if f[1].name != "LEGACY_INVESTIGATION.md"]
+    if mode == "inplace":
+        status = git("rev-parse", "--show-toplevel", repo=target, check=False)
+        needs_git = status.returncode != 0
+        additions = [rel.as_posix() for _, rel in files if not (target / rel).exists()]
+        confirm_change(target, additions, needs_git, getattr(args, "yes", False))
+    else:
+        target.mkdir(parents=True, exist_ok=False)
+        if mode == "copy":
+            included, _ = legacy_file_plan(source)
+            for rel in included:
+                dest = target / rel
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(source / rel, dest)
+    if mode != "inplace" or git("rev-parse", "--show-toplevel", repo=target, check=False).returncode != 0:
         git("init", repo=target)
         print(f"git init: {target}")
-    files = [(p, p.relative_to(src)) for p in sorted(src.rglob("*")) if p.is_file()]
-    if not args.legacy:
-        files = [f for f in files if f[1].name != "LEGACY_INVESTIGATION.md"]
     created, skipped = [], []
     for path, rel in files:
         dest = target / rel
@@ -358,9 +534,9 @@ def command_new_project(args: argparse.Namespace) -> int:
         created.append(rel.as_posix())
     save_project(name, {
         "path": str(target),
-        "kind": "legacy" if args.legacy else "repo",
+        "kind": "legacy" if is_legacy else "repo",
         "description": "",
-        "test_command": "docs/AGENT_TASKS.md 참조",
+        "test_command": getattr(args, "test_command", "") or "",
         "priority_docs": ["AGENTS.md", "docs/CURRENT.md"],
         "company_data_allowed": False,
     })
@@ -368,9 +544,16 @@ def command_new_project(args: argparse.Namespace) -> int:
     if skipped:
         print(f"  이미 있어 건너뜀(덮어쓰지 않음): {', '.join(skipped)}")
         print("  AGENTS.md가 이미 있었다면 공통 구간 표시(COMMON:BEGIN/END)를 직접 넣은 뒤 sync 하세요.")
-    print("  config/projects.json에 등록했습니다. 커밋은 하지 않았습니다.")
-    if args.legacy:
+    print(f"  config/{LOCAL_PROJECTS}에 로컬 등록했습니다. 커밋·push는 하지 않았습니다.")
+    if is_legacy:
         print("  조사 전용 지시문: docs/LEGACY_INVESTIGATION.md — 에이전트에게 이 파일을 읽고 따르게 하세요.")
+    if mode == "copy":
+        print("  원본 변경 없음. 새 Git 저장소의 원격(origin)은 연결되지 않았습니다.")
+    return 0
+
+
+def command_inspect_legacy(args: argparse.Namespace) -> int:
+    inspect_legacy(Path(args.source).expanduser().resolve())
     return 0
 
 
@@ -410,7 +593,7 @@ def command_sync(args: argparse.Namespace) -> int:
         print("\n[DRY RUN] 파일을 바꾸지 않았습니다. 적용: --apply")
     if args.apply:
         print("\n커밋·push는 하지 않았습니다. 해당 repo에서 diff를 확인하고 직접 커밋하세요.")
-    return 0
+    return 1 if "error" in results or "missing" in results else 0
 
 
 class Finding:
@@ -423,9 +606,9 @@ class Finding:
 
 
 LINE_RULES = [
-    ("ERROR", "HOME_PATH", re.compile(r"C:[\\/]+CODEX", re.I), "집 경로(C:\\CODEX)가 있다"),
-    ("ERROR", "ORCA", re.compile(r"\bOrca\b", re.I), "Orca 언급 (회사에 없음)"),
-    ("ERROR", "SLACK", re.compile(r"슬랙|\bSlack\b", re.I), "슬랙 언급 (회사에 없음)"),
+    ("ERROR", "HOME_PATH", re.compile(r"C:[\\/]+CODEX", re.I), "개인/환경 전용 경로(C:\\CODEX)가 있다"),
+    ("ERROR", "ORCA", re.compile(r"\bOrca\b", re.I), "특정 오케스트레이션 도구 의존"),
+    ("ERROR", "SLACK", re.compile(r"슬랙|\bSlack\b", re.I), "특정 메시징 도구 의존"),
     ("ERROR", "ABS_PATH", re.compile(
         r"(?<![A-Za-z0-9])[A-Za-z]:[\\/]|\\\\[\w.-]+\\|(?<![\w./:~-])/(?:Users|home|mnt|opt|etc|var|tmp|srv)/"),
      "절대경로"),
@@ -439,6 +622,19 @@ def doc_files(repo: Path) -> list[Path]:
     if docs.is_dir():
         files += sorted(p for p in docs.rglob("*.md") if p.is_file() and p.stat().st_size < 2_000_000)
     return files
+
+
+def source_files(repo: Path) -> list[Path]:
+    """Source/config files where machine-specific paths can break portability."""
+    out = []
+    for folder, dirs, filenames in os.walk(repo):
+        dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
+        for name in filenames:
+            path = Path(folder) / name
+            if (not path.is_symlink() and path.suffix.lower() in DOC_EXTS - {".md"}
+                    and path.is_file() and path.stat().st_size < 2_000_000):
+                out.append(path)
+    return sorted(out)
 
 
 def repo_file_index(repo: Path) -> tuple[set[str], set[str]]:
@@ -528,16 +724,26 @@ def check_portability(repo: Path, stale_days: int = STALE_DAYS) -> list[Finding]
                 found.append(Finding("WARN", "docs/CURRENT.md", 0, "STALE", f"{age}일 전 갱신({basis}) — {stale_days}일 초과"))
     rel_index, names = repo_file_index(repo)
     ignored = ignored_patterns(repo)
-    for path in doc_files(repo):
+    docs = doc_files(repo)
+    for path in docs + [p for p in source_files(repo) if p not in docs]:
         rel = path.relative_to(repo).as_posix()
-        for no, line in enumerate(read_text(path).splitlines(), 1):
+        try:
+            lines = read_text(path).splitlines()
+        except UnicodeDecodeError:
+            found.append(Finding("WARN", rel, 0, "ENCODING", "UTF-8이 아니어서 경로 검사 생략"))
+            continue
+        for no, line in enumerate(lines, 1):
             home_hit = False
             for level, code, rx, msg in LINE_RULES:
+                if path not in docs and code not in ("HOME_PATH", "ABS_PATH"):
+                    continue
                 if code == "ABS_PATH" and home_hit:
                     continue
                 if rx.search(line):
                     home_hit = home_hit or code == "HOME_PATH"
                     found.append(Finding(level, rel, no, code, f"{msg}: {line.strip()[:80]}"))
+            if path not in docs:
+                continue
             for ref in candidate_refs(line):
                 base = ref.rstrip("/")
                 sibling = os.path.normpath((path.parent.relative_to(repo) / base).as_posix()).replace("\\", "/")
@@ -646,6 +852,7 @@ def make_parser() -> argparse.ArgumentParser:
     rv.add_argument("task_id")
     rv.add_argument("reviewer", choices=["claude", "codex"])
     rv.add_argument("--from", dest="implementer", required=True, choices=["claude", "codex"])
+    rv.add_argument("--round", dest="round_number", type=int, default=1, help="리뷰 라운드(1, 2, ...)")
     rv.add_argument("--dry-run", action="store_true")
     rv.set_defaults(func=command_review)
     h = sub.add_parser("handoff", help="작업 완료 보고서 기록. merge/push/테스트 실행 없음")
@@ -656,12 +863,26 @@ def make_parser() -> argparse.ArgumentParser:
     h.add_argument("--tests", default="")
     h.add_argument("--next", default="")
     h.add_argument("--blocker", default="")
+    h.add_argument("--run-tests", action="store_true", help="등록된 테스트 명령을 실행하고 로그·종료 코드를 기록")
+    h.add_argument("--timeout", type=int, default=300, help="테스트 타임아웃(초, 기본 300)")
     h.set_defaults(func=command_handoff)
-    n = sub.add_parser("new-project", help="이식형 규약 템플릿을 깔고 등록")
-    n.add_argument("name")
-    n.add_argument("--legacy", action="store_true", help="조사 전용 지시문도 생성")
-    n.add_argument("--path", help="repo 위치(기본: 이 폴더의 형제 폴더/이름)")
+    n = sub.add_parser("new-project", help="새 프로젝트/Legacy 복제/기존 폴더 적용 (터미널에서는 선택 메뉴)")
+    n.add_argument("name", nargs="?", help="신규 프로젝트 이름(터미널에서는 생략 가능)")
+    n.add_argument("--mode", choices=["fresh", "copy", "inplace"], help="자동 실행용 명시적 모드")
+    n.add_argument("--source", help="기존 Legacy 소스 폴더 경로")
+    n.add_argument("--legacy", action="store_true", help="호환용: 조사 문서 추가")
+    n.add_argument("--path", help="새 프로젝트 경로 / 직접 적용할 폴더(기본: 공장과 동일 계층)")
+    n.add_argument("--yes", action="store_true", help="기존 폴더에 추가 파일을 생성하는 작업을 명시적으로 승인")
+    n.add_argument("--test-command", default="", help="실제로 실행 가능한 테스트 명령 (예: python -m unittest discover -s tests)")
     n.set_defaults(func=command_new_project)
+    il = sub.add_parser("inspect-legacy", help="기존 코드 조사와 복제 제외 파일 미리 보기 (원본 읽기 전용)")
+    il.add_argument("--source", required=True)
+    il.set_defaults(func=command_inspect_legacy)
+    reg = sub.add_parser("register-project", help="이미 관리 중인 Git 저장소의 경로만 로컬 등록 (원본 변경 없음)")
+    reg.add_argument("name")
+    reg.add_argument("--path", required=True)
+    reg.add_argument("--test-command", default="")
+    reg.set_defaults(func=command_register_project)
     sy = sub.add_parser("sync", help="AGENTS.md의 공통 구간만 원본으로 갱신 (기본 dry-run)")
     sy.add_argument("project", nargs="?")
     sy.add_argument("--all", action="store_true")

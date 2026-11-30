@@ -1,6 +1,7 @@
 """이식형 규약 도구 테스트: 임시 폴더의 repo만 사용한다."""
 
 import argparse
+import json
 from pathlib import Path
 import shutil
 import subprocess
@@ -75,8 +76,69 @@ class PortableTests(unittest.TestCase):
         keep = self.base / "keep"
         keep.mkdir()
         (keep / "AGENTS.md").write_text("MINE\n", encoding="utf-8")
-        workspace.command_new_project(ns(name="keep", legacy=False, path=str(keep)))
+        workspace.command_new_project(ns(name="keep", legacy=False, mode="inplace", source=str(keep),
+                                         path=str(keep), yes=True, test_command=""))
         self.assertEqual((keep / "AGENTS.md").read_text(encoding="utf-8"), "MINE\n")
+
+    def test_existing_project_requires_approval_and_read_only_inspection(self) -> None:
+        source = self.base / "original"
+        source.mkdir()
+        (source / "module.py").write_text("print('legacy')\n", encoding="utf-8")
+        before = (source / "module.py").read_bytes()
+        workspace.inspect_legacy(source)
+        self.assertFalse((source / ".git").exists())
+        with self.assertRaises(workspace.WorkspaceError):
+            workspace.command_new_project(ns(name="adopt", legacy=False, mode="inplace",
+                                             source=str(source), path=str(source), yes=False,
+                                             test_command=""))
+        self.assertFalse((source / ".git").exists())
+        self.assertFalse((source / "AGENTS.md").exists())
+        self.assertEqual(workspace.projects(), {})
+        workspace.command_new_project(ns(name="adopt", legacy=False, mode="inplace",
+                                         source=str(source), path=str(source), yes=True,
+                                         test_command=""))
+        self.assertEqual((source / "module.py").read_bytes(), before)
+        self.assertTrue((source / ".git").exists())
+        self.assertEqual(workspace.projects()["adopt"]["path"], str(source))
+
+    def test_copy_preserves_original_and_does_not_inherit_remote_or_secrets(self) -> None:
+        source = self.base / "legacy"
+        source.mkdir()
+        cmd("git", "init", cwd=source)
+        cmd("git", "config", "user.name", "Test", cwd=source)
+        cmd("git", "config", "user.email", "a@example.invalid", cwd=source)
+        cmd("git", "remote", "add", "origin", "https://github.samsungds.com/example/secret.git", cwd=source)
+        (source / "app.py").write_text("print('source')\n", encoding="utf-8")
+        (source / ".env").write_text("TOKEN=secret\n", encoding="utf-8")
+        (source / "raw.tif").write_bytes(b"data")
+        nested = source / "nested"
+        nested.mkdir()
+        (nested / ".git").write_text("gitdir: ../.git/worktrees/another\n", encoding="utf-8")
+        cmd("git", "add", "app.py", cwd=source)
+        cmd("git", "commit", "-m", "before", cwd=source)
+        head = workspace.git("rev-parse", "HEAD", repo=source).stdout
+        status = workspace.git("status", "--porcelain", repo=source).stdout
+        dest = self.base / "independent"
+        workspace.command_new_project(ns(name="independent", legacy=False, mode="copy",
+                                         source=str(source), path=str(dest), test_command=""))
+        self.assertEqual((dest / "app.py").read_bytes(), (source / "app.py").read_bytes())
+        self.assertFalse((dest / ".env").exists())
+        self.assertFalse((dest / "raw.tif").exists())
+        self.assertFalse((dest / "nested" / ".git").exists())
+        self.assertEqual(workspace.git("remote", repo=dest).stdout.strip(), "")
+        self.assertNotEqual((source / ".git").resolve(), (dest / ".git").resolve())
+        self.assertEqual(workspace.git("rev-parse", "HEAD", repo=source).stdout, head)
+        self.assertEqual(workspace.git("status", "--porcelain", repo=source).stdout, status)
+
+    def test_local_registry_only_and_register_existing_without_modifying_repo(self) -> None:
+        repo = self.base / "existing"
+        repo.mkdir()
+        workspace.git("init", repo=repo)
+        workspace.command_register_project(ns(name="existing", path=str(repo), test_command="python -m unittest"))
+        self.assertEqual(workspace.projects()["existing"]["test_command"], "python -m unittest")
+        self.assertTrue((self.root / "config" / "projects.local.json").exists())
+        self.assertEqual(json.loads((self.root / "config" / "projects.json").read_text()), {"projects": {}})
+        self.assertEqual(list(repo.iterdir()), [repo / ".git"])
 
     def test_sync_dry_run_then_apply_keeps_outside_bytes(self) -> None:
         repo = self.new("demo")
@@ -115,6 +177,21 @@ class PortableTests(unittest.TestCase):
             workspace.command_sync(ns(project=None, all=False, apply=False))
         with self.assertRaises(workspace.WorkspaceError):
             workspace.find_markers("<!-- COMMON:END -->\n<!-- COMMON:BEGIN -->")
+
+    def test_sync_reports_failure_exit_code(self) -> None:
+        repo = self.new("faulty")
+        (repo / "AGENTS.md").write_text("<!-- COMMON:BEGIN --> broken", encoding="utf-8")
+        self.assertEqual(workspace.command_sync(ns(project="faulty", all=False, apply=False)), 1)
+
+    def test_portability_scans_python_code(self) -> None:
+        repo = self.new("unsafe")
+        (repo / "main.py").write_text('SOURCE = "D:\\\\company\\\\data"\n', encoding="utf-8")
+        found = workspace.check_portability(repo)
+        self.assertTrue(any(f.file == "main.py" and f.code == "ABS_PATH" for f in found))
+
+    def test_cli_menu_default_is_copy(self) -> None:
+        with patch("builtins.input", return_value=""):
+            self.assertEqual(workspace.choose_mode(), "copy")
 
     def test_portability_detects_violations(self) -> None:
         repo = self.base / "bad"
