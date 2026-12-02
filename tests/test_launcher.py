@@ -19,7 +19,7 @@ class LauncherTests(unittest.TestCase):
             (project / ".git").mkdir()
             other = root.parent / "plain"
             other.mkdir()
-            self.assertEqual(launcher.discover(root, {}), [("Demo", project)])
+            self.assertEqual(launcher.discover(root, {}), [("Demo", project.resolve())])
             entries = {"Demo": {"path": str(other)}}
             self.assertEqual(launcher.project_alias(project, entries), ("Demo-2", False))
             self.assertEqual(launcher.project_alias(other, entries), ("Demo", True))
