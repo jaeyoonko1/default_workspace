@@ -145,9 +145,9 @@ class Launcher:
     def __init__(self, root: tk.Tk):
         self.root = root
         root.title("Workspace Launcher")
-        root.geometry("1040x760")
-        root.minsize(820, 660)
-        root.configure(bg="#101827")
+        root.geometry("1160x800")
+        root.minsize(1000, 740)
+        root.configure(bg="#F6F7F9")
         self.mode = tk.StringVar(value="existing")
         self.choice = tk.StringVar()
         self.name = tk.StringVar()
@@ -169,82 +169,284 @@ class Launcher:
         root.after(80, self.poll)
 
     def style(self):
-        s = ttk.Style()
+        """Light native-inspired palette; nine-slice rounded buttons, no UI dependency."""
+        import tkinter.font as tkfont
+
+        families = set(tkfont.families(self.root))
+        preferred = ("Malgun Gothic", "Segoe UI") if os.name == "nt" else (
+            "Noto Sans CJK KR", "Noto Sans", "DejaVu Sans")
+        self.font = next((name for name in preferred if name in families), "TkDefaultFont")
+        self.bg = "#F6F7F9"
+        self.sidebar = "#EEF0F4"
+        self.ink = "#1D2430"
+        self.muted = "#697484"
+        self.blue = "#1768E5"
+        self.root.configure(bg=self.bg)
+        s = ttk.Style(self.root)
         s.theme_use("clam")
-        s.configure(".", background="#101827", foreground="#e6edf5", font=("Segoe UI", 10))
-        s.configure("TFrame", background="#101827")
-        s.configure("Panel.TFrame", background="#182436")
-        s.configure("Panel.TLabel", background="#182436", foreground="#e6edf5")
-        s.configure("Muted.TLabel", foreground="#a6b6c9")
-        s.configure("Title.TLabel", font=("Segoe UI", 25, "bold"), foreground="#7ee4c3")
-        s.configure("TButton", background="#26384d", foreground="#e6edf5", padding=9)
-        s.map("TButton", background=[("active", "#35516a"), ("disabled", "#202b3b")])
-        s.configure("Primary.TButton", background="#7ee4c3", foreground="#10221e", font=("Segoe UI", 11, "bold"))
-        s.map("Primary.TButton", background=[("active", "#a1f2d9"), ("disabled", "#26384d")])
-        s.configure("TEntry", fieldbackground="#0b111b", foreground="#e6edf5", insertcolor="white")
-        s.configure("TCombobox", fieldbackground="#0b111b", foreground="#e6edf5")
-        s.map("TCombobox", fieldbackground=[("readonly", "#182436")], foreground=[("readonly", "#e6edf5")])
-        s.configure("TCheckbutton", background="#101827", foreground="#e6edf5")
+        s.configure(".", background=self.bg, foreground=self.ink, font=(self.font, 10))
+        s.configure("TFrame", background=self.bg)
+        s.configure("Side.TFrame", background=self.sidebar)
+        s.configure("Panel.TFrame", background="#FFFFFF")
+        s.configure("TLabel", background=self.bg, foreground=self.ink)
+        s.configure("Muted.TLabel", foreground=self.muted)
+        s.configure("Title.TLabel", font=(self.font, 26, "bold"), foreground=self.ink)
+        s.configure("SideTitle.TLabel", background=self.sidebar, foreground=self.ink,
+                    font=(self.font, 13, "bold"))
+        s.configure("SideMuted.TLabel", background=self.sidebar, foreground=self.muted,
+                    font=(self.font, 9))
+        s.configure("Panel.TLabel", background="#FFFFFF", foreground=self.ink)
+        s.configure("PanelMuted.TLabel", background="#FFFFFF", foreground=self.muted, font=(self.font, 10))
+        s.configure("Section.TLabel", background="#FFFFFF", font=(self.font, 18, "bold"),
+                    foreground=self.ink)
+        s.configure("Field.TLabel", background="#FFFFFF", foreground=self.ink,
+                    font=(self.font, 10, "bold"))
+        s.configure("Info.TFrame", background="#EFF5FE")
+        s.configure("Info.TLabel", background="#EFF5FE", foreground="#345278", font=(self.font, 9))
+        s.configure("TEntry", fieldbackground="#FFFFFF", foreground=self.ink,
+                    bordercolor="#D6DCE5", lightcolor="#FFFFFF", darkcolor="#FFFFFF",
+                    padding=(9, 7), insertcolor=self.ink)
+        s.configure("TCombobox", fieldbackground="#FFFFFF", foreground=self.ink,
+                    background="#F4F6F9", arrowcolor="#687384", bordercolor="#D6DCE5",
+                    lightcolor="#FFFFFF", darkcolor="#FFFFFF", padding=(9, 7))
+        s.map("TCombobox", fieldbackground=[("readonly", "#FFFFFF")],
+              foreground=[("readonly", self.ink)], selectbackground=[("readonly", "#FFFFFF")],
+              selectforeground=[("readonly", self.ink)])
+        s.configure("TCheckbutton", background="#FFFFFF", foreground=self.ink)
+        s.map("TCheckbutton", background=[("active", "#FFFFFF")])
+        self.root.option_add("*TCombobox*Listbox.background", "#FFFFFF")
+        self.root.option_add("*TCombobox*Listbox.foreground", self.ink)
+        self.root.option_add("*TCombobox*Listbox.selectBackground", "#E2ECFF")
+        self.root.option_add("*TCombobox*Listbox.selectForeground", "#155FCB")
+
+        # Keep PhotoImage objects alive for the lifetime of the style.
+        self._button_images = []
+        def rounded(fill, stroke=None):
+            size, radius = 24, 8
+            img = tk.PhotoImage(master=self.root, width=size, height=size)
+            # Transparent pixels outside a rounded rectangle; the image is
+            # stretched by ttk with fixed-size corners.
+            def inside(x, y, inset):
+                r = radius - inset
+                if not (inset <= x < size-inset and inset <= y < size-inset):
+                    return False
+                cx = min(max(x, radius), size-radius-1)
+                cy = min(max(y, radius), size-radius-1)
+                return (x-cx)**2 + (y-cy)**2 <= r*r
+            for y in range(size):
+                for x in range(size):
+                    if inside(x, y, 0):
+                        img.put(fill if not stroke or inside(x, y, 1) else stroke, (x, y))
+            self._button_images.append(img)
+            return img
+
+        def button(name, fill, hover, pressed, disabled, fg, border=None, padding=(12, 8),
+                   anchor="center", bold=False):
+            normal = rounded(fill, border)
+            hot = rounded(hover, border)
+            down = rounded(pressed, border)
+            off = rounded(disabled, border)
+            focused = rounded(fill, "#1768E5")
+            element = "DW." + name.replace(".", "_") + ".border"
+            s.element_create(element, "image", normal,
+                             ("disabled", off), ("pressed", down), ("active", hot),
+                             ("focus", focused), border=9, sticky="nsew")
+            s.layout(name, [(element, {"sticky": "nsew", "children": [
+                ("Button.padding", {"sticky": "nsew", "children": [
+                    ("Button.label", {"sticky": "nsew"})]})]})])
+            s.configure(name, background=fill, foreground=fg, padding=padding, anchor=anchor,
+                        font=(self.font, 10, "bold" if bold else "normal"))
+            s.map(name, foreground=[("disabled", "#A0A8B4"), ("!disabled", fg)])
+        button("TButton", "#FFFFFF", "#F4F6FA", "#E8EDF5", "#F6F7F9", self.ink,
+               "#D9DEE7")
+        button("Primary.TButton", "#1768E5", "#125BD0", "#104BAE", "#E0E7F1",
+               "#FFFFFF", padding=(21, 11), bold=True)
+        button("Nav.TButton", self.sidebar, "#E3E7ED", "#DCE2EA", self.sidebar,
+               "#3D4858", padding=(13, 12), anchor="w")
+        button("Selected.Nav.TButton", "#DCE9FF", "#D1E2FF", "#C5DAFF", "#E3E8F0",
+               "#165DC3", padding=(13, 12), anchor="w", bold=True)
+        button("Segment.TButton", "#FFFFFF", "#F4F6FA", "#E8EDF5", "#F6F7F9",
+               "#495568", "#D8DEE7", padding=(13, 8))
+        button("Selected.Segment.TButton", "#EAF2FF", "#DDEBFF", "#D2E3FF", "#F0F3F8",
+               "#155EC8", "#8CB5F8", padding=(13, 8), bold=True)
+        button("Quiet.TButton", self.bg, "#E9EDF3", "#DFE5EE", self.bg, "#596779",
+               padding=(9, 6))
 
     def build(self):
-        outer = ttk.Frame(self.root, padding=22)
-        outer.pack(fill="both", expand=True)
-        ttk.Label(outer, text="WORKSPACE / LAUNCHER", style="Title.TLabel").pack(anchor="w")
-        ttk.Label(outer, text="프로젝트 선택 → 필요한 작업 환경만 준비 → 에이전트 실행",
-                  style="Muted.TLabel").pack(anchor="w", pady=(0, 16))
-        cards = ttk.Frame(outer)
-        cards.pack(fill="x")
+        # Sidebar is navigation, not decoration: every item selects a real workflow.
+        shell = ttk.Frame(self.root)
+        shell.pack(fill="both", expand=True)
+        sidebar = ttk.Frame(shell, style="Side.TFrame", padding=(18, 23))
+        sidebar.pack(side="left", fill="y")
+        sidebar.configure(width=236)
+        sidebar.pack_propagate(False)
+        brand = ttk.Frame(sidebar, style="Side.TFrame")
+        brand.pack(fill="x", pady=(0, 32))
+        logo = tk.Canvas(brand, width=38, height=38, bg=self.sidebar, highlightthickness=0)
+        logo.pack(side="left", padx=(0, 10))
+        logo.create_rectangle(3, 3, 35, 35, fill="#1768E5", outline="", width=0)
+        for dy in (0, 5, 10):
+            logo.create_line(10, 12+dy, 19, 17+dy, 28, 12+dy, fill="white", width=2,
+                             capstyle="round", joinstyle="round")
+        brand_text = ttk.Frame(brand, style="Side.TFrame")
+        brand_text.pack(side="left", fill="x")
+        ttk.Label(brand_text, text="Workspace", style="SideTitle.TLabel").pack(anchor="w")
+        ttk.Label(brand_text, text="개발 런처", style="SideMuted.TLabel").pack(anchor="w")
+        ttk.Label(sidebar, text="작업 유형", style="SideMuted.TLabel").pack(anchor="w", padx=10, pady=(0, 8))
+        labels = {"existing": "기존 프로젝트", "fresh": "새 프로젝트",
+                  "legacy": "Legacy 복제", "isolated": "격리 작업"}
+        symbols = {"existing": "▱", "fresh": "+", "legacy": "▣", "isolated": "◇"}
         self.mode_buttons = {}
-        for i, (key, (title, _)) in enumerate(MODES.items()):
-            cards.columnconfigure(i, weight=1, uniform="card")
-            btn = ttk.Button(cards, text=title, command=lambda k=key: self.set_mode(k))
-            btn.grid(row=0, column=i, sticky="ew", padx=(0, 6))
+        for key in MODES:
+            btn = ttk.Button(sidebar, text=f"{symbols[key]}    {labels[key]}", style="Nav.TButton",
+                             command=lambda k=key: self.set_mode(k))
+            btn.pack(fill="x", pady=3)
             self.mode_buttons[key] = btn
-        self.description = ttk.Label(outer, wraplength=850, style="Muted.TLabel")
-        self.description.pack(anchor="w", pady=(10, 12))
-        self.form = ttk.Frame(outer)
+        footer = ttk.Frame(sidebar, style="Side.TFrame")
+        footer.pack(side="bottom", fill="x")
+        ttk.Separator(footer).pack(fill="x", pady=(0, 14))
+        ttk.Label(footer, text="●  로컬 작업 환경", style="SideTitle.TLabel").pack(anchor="w", padx=5)
+        ttk.Label(footer, text="자동 Push / Merge 없음", style="SideMuted.TLabel").pack(anchor="w", padx=5, pady=5)
+        # One quiet utility, not a fake Settings/Review screen.
+        ttk.Button(footer, text="목록 새로고침", style="Nav.TButton",
+                   command=self.refresh).pack(fill="x", pady=(9, 0))
+        tk.Frame(shell, bg="#DDE1E8", width=1).pack(side="left", fill="y")
+
+        main = ttk.Frame(shell, padding=(28, 24, 28, 18))
+        main.pack(side="left", fill="both", expand=True)
+        header = ttk.Frame(main)
+        header.pack(fill="x", pady=(0, 22))
+        ttk.Label(header, text="Workspace Launcher", style="Title.TLabel").pack(anchor="w")
+        ttk.Label(header, text="프로젝트를 고르고, 필요한 작업만 준비하세요.", style="Muted.TLabel").pack(anchor="w", pady=(5, 0))
+
+        # Bottom bar stays visible when the optional activity panel expands.
+        footerbar = ttk.Frame(main)
+        footerbar.pack(side="bottom", fill="x", pady=(12, 0))
+        ttk.Label(footerbar, textvariable=self.status, wraplength=720,
+                  style="Muted.TLabel").pack(side="left", fill="x", expand=True)
+        self.log_toggle = ttk.Button(footerbar, text="작업 로그 ▾", style="Quiet.TButton",
+                                     command=self.toggle_log)
+        self.log_toggle.pack(side="right")
+        self.log_panel = ttk.Frame(main)
+        self.log = tk.Text(self.log_panel, height=5, wrap="word", bg="#F2F4F8", fg="#485466",
+                           relief="flat", padx=10, pady=8, font=(self.font, 9), state="disabled")
+        scroll = ttk.Scrollbar(self.log_panel, command=self.log.yview)
+        self.log.configure(yscrollcommand=scroll.set)
+        scroll.pack(side="right", fill="y")
+        self.log.pack(side="left", fill="both", expand=True)
+        self.log_visible = False
+
+        # Fine border, white form, no dashboard clutter.
+        card_border = tk.Frame(main, background="#DDE2EA", padx=1, pady=1)
+        card_border.pack(fill="both", expand=True)
+        card = ttk.Frame(card_border, style="Panel.TFrame", padding=(25, 21))
+        card.pack(fill="both", expand=True)
+        self.mode_title = ttk.Label(card, style="Section.TLabel")
+        self.mode_title.pack(anchor="w")
+        self.description = ttk.Label(card, wraplength=690, style="PanelMuted.TLabel")
+        self.description.pack(anchor="w", pady=(6, 19))
+        ttk.Separator(card).pack(fill="x", pady=(0, 13))
+        self.form = ttk.Frame(card, style="Panel.TFrame")
         self.form.pack(fill="x")
         self.form.columnconfigure(1, weight=1)
         self.rows = {}
         self.row("project", "프로젝트", ttk.Combobox(self.form, textvariable=self.choice, state="readonly"),
                  ttk.Button(self.form, text="폴더 선택", command=self.browse_project))
         self.combo = self.rows["project"][1]
-        self.row("name", "새 프로젝트 이름", ttk.Entry(self.form, textvariable=self.name))
+        self.row("name", "프로젝트 이름", ttk.Entry(self.form, textvariable=self.name))
         self.row("source", "Legacy 원본", ttk.Entry(self.form, textvariable=self.source),
                  ttk.Button(self.form, text="찾기", command=lambda: self.browse(self.source)))
-        self.row("owner", "작업 브랜치 담당", ttk.Combobox(self.form, textvariable=self.owner,
+        self.row("owner", "작업 담당", ttk.Combobox(self.form, textvariable=self.owner,
                  values=("claude", "codex"), state="readonly"),
                  ttk.Checkbutton(self.form, text="UX 실험", variable=self.ux))
-        self.row("test", "테스트 명령 (선택)", ttk.Entry(self.form, textvariable=self.test))
-        self.row("agent", "실행 도구", ttk.Combobox(self.form, textvariable=self.agent,
-                 values=AGENTS, state="readonly"))
+        self.row("test", "테스트 명령", ttk.Entry(self.form, textvariable=self.test))
+        segment = ttk.Frame(self.form, style="Panel.TFrame")
+        self.agent_buttons = {}
+        for i, agent in enumerate(AGENTS):
+            segment.columnconfigure(i, weight=1, uniform="agent")
+            btn = ttk.Button(segment, text=agent, style="Segment.TButton",
+                             command=lambda a=agent: self.agent.set(a))
+            btn.grid(row=0, column=i, sticky="ew", padx=(0, 6 if i < 2 else 0))
+            self.agent_buttons[agent] = btn
+        self.row("agent", "실행 도구", segment)
         self.agent.trace_add("write", self.agent_changed)
-        ttk.Label(outer, text="무엇을 할까요? (작업 요청 / 브리프)").pack(anchor="w", pady=(13, 4))
-        self.task = tk.Text(outer, height=4, wrap="word", bg="#0b111b", fg="#e6edf5",
-                            insertbackground="white", relief="flat", padx=10, pady=8,
-                            font=("Segoe UI", 11))
-        self.task.pack(fill="x")
-        actions = ttk.Frame(outer)
-        actions.pack(fill="x", pady=12)
-        self.go = ttk.Button(actions, text="시작", style="Primary.TButton", command=self.start)
-        self.go.pack(side="left", fill="x", expand=True)
-        ttk.Button(actions, text="목록 새로고침", command=self.refresh).pack(side="left", padx=5)
-        self.open_btn = ttk.Button(actions, text="작업 폴더 열기", command=self.open_folder, state="disabled")
-        self.open_btn.pack(side="left", padx=5)
+        self.agent_changed()
+
+        ttk.Label(card, text="작업 요청", style="Field.TLabel").pack(anchor="w", pady=(20, 7))
+        input_border = tk.Frame(card, background="#D6DCE5", padx=1, pady=1)
+        input_border.pack(fill="both", expand=True)
+        self.task = tk.Text(input_border, height=4, wrap="word", bg="#FFFFFF", fg=self.ink,
+                            insertbackground=self.ink, relief="flat", padx=12, pady=11,
+                            font=(self.font, 11), highlightthickness=0, undo=True)
+        self.task.pack(fill="both", expand=True)
+        self.task.bind("<FocusIn>", lambda _: input_border.configure(background=self.blue))
+        self.task.bind("<FocusOut>", lambda _: input_border.configure(background="#D6DCE5"))
+        ttk.Label(card, text="요청을 입력하면 실행 시 프롬프트가 자동 복사됩니다.",
+                  style="PanelMuted.TLabel").pack(anchor="w", pady=(6, 12))
+        info = ttk.Frame(card, style="Info.TFrame", padding=(12, 9))
+        info.pack(fill="x")
+        ttk.Label(info, text="보안  ·  외부 AI는 승인된 환경에서만 사용하세요.",
+                  style="Info.TLabel", wraplength=690).pack(anchor="w")
+        actions = ttk.Frame(card, style="Panel.TFrame")
+        actions.pack(fill="x", pady=(15, 0))
+        self.open_btn = ttk.Button(actions, text="작업 폴더", command=self.open_folder, state="disabled")
+        self.open_btn.pack(side="left")
         self.copy_btn = ttk.Button(actions, text="프롬프트 복사", command=self.copy_prompt, state="disabled")
-        self.copy_btn.pack(side="left")
-        ttk.Label(outer, textvariable=self.status, wraplength=900).pack(anchor="w")
-        self.log = tk.Text(outer, height=7, wrap="word", bg="#0b111b", fg="#a6b6c9",
-                           relief="flat", padx=10, pady=6, font=("Consolas", 10), state="disabled")
-        self.log.pack(fill="both", expand=True, pady=(8, 0))
-        ttk.Label(outer, text="로컬 전용 · 자동 push/merge 없음 · 외부 AI는 승인된 프로젝트에서만 선택",
-                  style="Muted.TLabel").pack(anchor="w", pady=(8, 0))
+        self.copy_btn.pack(side="left", padx=7)
+        self.go = ttk.Button(actions, text="프로젝트 열기", style="Primary.TButton", command=self.start)
+        self.go.pack(side="right")
+        self.root.bind("<Control-Return>", lambda _: self.start())
+
+    def toggle_log(self):
+        if self.log_visible:
+            self.log_panel.pack_forget()
+            self.log_visible = False
+            self.log_toggle.configure(text="작업 로그 ▾")
+        else:
+            self.log_panel.pack(side="bottom", fill="x", pady=(8, 0))
+            self.log_visible = True
+            self.log_toggle.configure(text="작업 로그 ▴")
+
+    def confirm_legacy(self, output):
+        """Show the entire inspection report before an explicit copy approval."""
+        dialog = tk.Toplevel(self.root)
+        dialog.title("Legacy 복제 전 확인")
+        dialog.geometry("760x500")
+        dialog.minsize(540, 360)
+        dialog.transient(self.root)
+        result = [False]
+        outer = ttk.Frame(dialog, padding=18)
+        outer.pack(fill="both", expand=True)
+        ttk.Label(outer, text="복제 대상 및 제외 파일 확인", style="Title.TLabel").pack(anchor="w")
+        ttk.Label(outer, text="복제 필터는 비밀 탐지기가 아닙니다. 원본은 변경하지 않습니다.",
+                  style="Muted.TLabel", wraplength=650).pack(anchor="w", pady=(6, 12))
+        box = ttk.Frame(outer)
+        box.pack(fill="both", expand=True)
+        log = tk.Text(box, wrap="word", bg="white", fg=self.ink, padx=10, pady=8, relief="flat")
+        bar = ttk.Scrollbar(box, command=log.yview)
+        log.configure(yscrollcommand=bar.set)
+        bar.pack(side="right", fill="y")
+        log.pack(side="left", fill="both", expand=True)
+        log.insert("1.0", output)
+        log.configure(state="disabled")
+        buttons = ttk.Frame(outer)
+        buttons.pack(fill="x", pady=(12, 0))
+        def approve():
+            result[0] = True
+            dialog.destroy()
+        ttk.Button(buttons, text="취소", command=dialog.destroy).pack(side="right")
+        ttk.Button(buttons, text="복제 승인", style="Primary.TButton",
+                   command=approve).pack(side="right", padx=8)
+        dialog.protocol("WM_DELETE_WINDOW", dialog.destroy)
+        dialog.grab_set()
+        self.root.wait_window(dialog)
+        return result[0]
 
     def row(self, key, label, control, button=None):
         i = len(self.rows)
-        l = ttk.Label(self.form, text=label, width=18)
-        l.grid(row=i, column=0, sticky="w", pady=4)
-        control.grid(row=i, column=1, sticky="ew", pady=4)
+        l = ttk.Label(self.form, text=label, width=13, style="Field.TLabel")
+        l.grid(row=i, column=0, sticky="w", pady=6)
+        control.grid(row=i, column=1, sticky="ew", pady=6)
         widgets = [l, control]
         if button:
             button.grid(row=i, column=2, sticky="w", padx=8)
@@ -252,6 +454,8 @@ class Launcher:
         self.rows[key] = widgets
 
     def agent_changed(self, *_):
+        for agent, button in self.agent_buttons.items():
+            button.configure(style="Selected.Segment.TButton" if agent == self.agent.get() else "Segment.TButton")
         if self.agent.get() != AGENTS[0]:
             self.owner.set("claude" if self.agent.get() == AGENTS[1] else "codex")
 
@@ -259,6 +463,7 @@ class Launcher:
         if self.busy:
             return
         self.mode.set(mode)
+        self.mode_title.configure(text=MODES[mode][0])
         self.description.configure(text=MODES[mode][1])
         visible = {"existing": {"project", "agent"}, "fresh": {"name", "test", "agent"},
                    "legacy": {"name", "source", "test", "agent"},
@@ -267,7 +472,7 @@ class Launcher:
             for widget in widgets:
                 widget.grid() if key in visible else widget.grid_remove()
         for key, btn in self.mode_buttons.items():
-            btn.configure(style="Primary.TButton" if key == mode else "TButton")
+            btn.configure(style="Selected.Nav.TButton" if key == mode else "Nav.TButton")
         self.go.configure(text={"existing": "프로젝트 열기", "fresh": "생성하고 시작",
                                 "legacy": "진단하고 복제", "isolated": "격리 작업 시작"}[mode])
 
@@ -308,7 +513,7 @@ class Launcher:
     def set_busy(self, busy):
         self.busy = busy
         self.go.configure(state="disabled" if busy else "normal")
-        for btn in self.mode_buttons.values():
+        for btn in (*self.mode_buttons.values(), *self.agent_buttons.values()):
             btn.configure(state="disabled" if busy else "normal")
 
     def worker(self, job):
@@ -388,15 +593,15 @@ class Launcher:
                 kind, payload = self.events.get_nowait()
                 self.set_busy(False)
                 if kind == "error":
-                    self.status.set("실패 · 아래 상세 내용을 확인하세요.")
+                    self.status.set("실패 · 작업 로그를 확인하세요.")
                     self.append(payload)
+                    if not self.log_visible:
+                        self.toggle_log()
                     continue
                 if payload[0] == "inspect":
                     _, out, args = payload
                     self.append(out)
-                    if messagebox.askyesno("복제 승인", "아래 로그의 진단 결과를 확인하세요.\n"
-                        "복제 제외 필터는 비밀 탐지기가 아닙니다. 원본은 그대로 두고 복제할까요?",
-                        parent=self.root):
+                    if self.confirm_legacy(out):
                         n, src, test, agent, task = args
                         self.status.set("원본을 변경하지 않고 복제 중…")
                         self.worker(lambda: ("launch", ROOT.parent / n, direct_prompt(task, True), agent,
@@ -417,6 +622,8 @@ class Launcher:
                 except (OSError, ValueError) as exc:
                     self.status.set("환경 준비 완료 · 실행 실패. 작업 폴더에서 직접 실행하세요.")
                     self.append(str(exc))
+                    if not self.log_visible:
+                        self.toggle_log()
                 self.refresh()
         except queue.Empty:
             pass

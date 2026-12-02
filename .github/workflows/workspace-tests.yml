@@ -19,4 +19,4 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - run: python -m unittest discover -s tests -v
       - name: GUI smoke (no agent launch)
-        run: python -c "import sys; sys.path.insert(0,'scripts'); import tkinter as tk, launcher; r=tk.Tk(); app=launcher.Launcher(r); [app.set_mode(k) for k in launcher.MODES]; r.update_idletasks(); r.destroy()"
+        run: python -c "import sys; sys.path.insert(0,'scripts'); import tkinter as tk, launcher; r=tk.Tk(); app=launcher.Launcher(r); [app.set_mode(k) for k in launcher.MODES]; app.agent.set('Claude Code'); app.toggle_log(); app.toggle_log(); r.update_idletasks(); assert app.mode.get() == 'isolated'; r.destroy()"

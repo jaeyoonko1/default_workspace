@@ -99,7 +99,7 @@ class PortableTests(unittest.TestCase):
                                          test_command=""))
         self.assertEqual((source / "module.py").read_bytes(), before)
         self.assertTrue((source / ".git").exists())
-        self.assertEqual(workspace.projects()["adopt"]["path"], str(source))
+        self.assertEqual(Path(workspace.projects()["adopt"]["path"]).resolve(), source.resolve())
 
     def test_copy_preserves_original_and_does_not_inherit_remote_or_secrets(self) -> None:
         source = self.base / "legacy"

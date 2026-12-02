@@ -33,8 +33,8 @@ def capture(root, app, path, markers):
         cx = widget.winfo_rootx() - x + widget.winfo_width() - 15
         cy = widget.winfo_rooty() - y + 8
         cx, cy = max(15, min(w-15, cx)), max(15, min(h-15, cy))
-        draw.ellipse((cx-12, cy-12, cx+12, cy+12), fill="#7ee4c3", outline="#101827", width=2)
-        draw.text((cx, cy), str(number), fill="#10221e", anchor="mm", font=font)
+        draw.ellipse((cx-12, cy-12, cx+12, cy+12), fill="#1768E5", outline="#FFFFFF", width=2)
+        draw.text((cx, cy), str(number), fill="#FFFFFF", anchor="mm", font=font)
     img.save(path, optimize=True)
 
 
@@ -51,12 +51,12 @@ def main():
             root = tk.Tk()
             try:
                 app = launcher.Launcher(root)
-                root.geometry("1040x760+20+20")
+                root.geometry("1160x800+20+20")
                 label = "Demo  |  ../Demo"
                 app.items = {label: demo}
                 app.combo.configure(values=[label])
                 app.choice.set(label)
-                app.agent.set("터미널만")
+                app.agent.set("Claude Code")
                 app.task.insert("1.0", "샘플 프로그램의 검색 속도를 개선하고 회귀 테스트를 실행해 줘.")
                 root.update()
                 capture(root, app, out / "launcher-existing.png",
