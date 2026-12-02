@@ -1,21 +1,46 @@
-# default_workspace — 집·회사 공용 개발 공장
+# default_workspace
 
-새 프로젝트를 만들거나 기존 코드를 안전하게 인수하고, 프로젝트마다 독립된 AI 개발 규칙을 배포·검증하는 **작은 CLI 공장**이다. 집과 회사 양쪽에 설치하지만 프로젝트 소스는 각 환경에 남는다. 회사 프로젝트는 승인된 내부 Git에서만 관리하고, 내부 호스트명과 실제 주소를 공개 공장에 기록하거나 외부로 자동 업로드하지 않는다.
-> **2026.12 Field Guide** — [인터랙티브 HTML 사용 가이드](WORKSPACE_GUIDE.html) · [최신 하네스 기술 재평가](docs/HARNESS_REVIEW_2026-12.md)
->
-> GitHub는 HTML을 페이지로 렌더링하지 않으므로 저장소를 다운로드한 뒤 `WORKSPACE_GUIDE.html`을 브라우저로 열면 된다. 외부 CDN이나 서버 없이 작동한다.
+**집·회사 공용 AI 개발 공장** · Claude Code / Codex / 승인된 사내 에이전트
 
-## 가장 먼저: 어떤 작업인가?
+![default_workspace — 구조 및 작업별 사용 흐름](docs/assets/workspace-preview.svg)
 
-| 작업 | 권장 경로 |
+> 에이전트를 자동 실행하는 플랫폼이 아니라, 독립 프로젝트 생성 · 규칙 배포 · 작업 격리 · 검증을 위한 가벼운 CLI다. 작은 수정은 프로젝트에서 바로 진행한다.
+
+[상세 기술 평가](docs/HARNESS_REVIEW_2026-12.md) · [전체 작업 규약](docs/WORKFLOW.md)
+
+## 30초 사용법
+
+**공장 루트에서 실행** (Windows / Python 3.11+ / Git). 이미 등록된 프로젝트는 2단계부터 시작한다.
+
+| 상황 | 명령 / 다음 행동 |
 |---|---|
-| 작은 수정 | 프로젝트에서 에이전트 하나로 수정·검증. 공장 호출 불필요 |
-| 새 프로젝트 | `new-project` → 규칙 확인 → 첫 커밋 → 필요 시 `start` |
-| UX 실험 | `start ... --ux` → 프로토타입 비교 → 후보 검증 |
-| 병렬 또는 중요 변경 | `start` → 브리프 → 구현 커밋 → `handoff --run-tests` → `review` |
-| 기존 코드 인수 | `inspect-legacy` → copy 우선 → 동작 기준 확보 |
+| ① 처음 설치 | `py -3 scripts/workspace.py doctor` |
+| ② 새 프로젝트 | `py -3 scripts/workspace.py new-project` |
+| ② 기존 Git 등록 | `py -3 scripts/workspace.py register-project Demo --path "../Demo"` |
+| ③ 일반 버그·기능 | 프로젝트 루트에서 에이전트 하나를 직접 실행 → 수정 → 테스트 |
+| ③ UX 실험 | `py -3 scripts/workspace.py start Demo U-001 claude --ux` |
+| ③ 독립 구현 | `py -3 scripts/workspace.py start Demo T-012 claude` |
+| ④ 후보 검증 | 구현 worktree에서 커밋 → 공장 루트에서 `handoff --run-tests` |
+| ⑤ 중요 변경 검토 | `py -3 scripts/workspace.py review Demo T-012 codex --from claude` |
 
-공장은 에이전트를 자동 실행하거나 통합하지 않는다. `start`는 현재 커밋된 HEAD 기준이며 새 프로젝트에는 최초 커밋이 필요하다. `review`는 detached checkout이지 OS 권한상 읽기 전용은 아니다. `handoff`의 테스트 결과는 깨끗한 worktree 및 동일 후보 SHA를 확인한 경우에만 승인한다. 최신 기술 재평가의 개선 항목은 아직 구현하지 않았다.
+새 프로젝트는 첫 커밋이 있어야 `start` 가능하다. `start`가 출력하는 작업 폴더에서 에이전트를 직접 실행하고, 생성된 `runs/...-PROMPT.md`를 전달한다. `handoff --run-tests` 전 실제 테스트 명령을 등록한다.
+
+### 일상 운영: 실제 복사 가능한 명령
+
+```powershell
+# 처음 한 번: 등록 (테스트 명령은 실제 프로젝트에 맞게)
+py -3 scripts/workspace.py register-project Demo --path "../Demo" --test-command "python -m unittest discover -s tests"
+
+# 중요한 변경: 기준 HEAD에서 별도 worktree 생성
+py -3 scripts/workspace.py start Demo T-012 claude
+# 출력된 worktree에서 에이전트 실행 → 브리프 → 수정 → 테스트 → 커밋
+
+# 공장 루트에서 후보 검증 후, 필요할 때만 독립 리뷰
+py -3 scripts/workspace.py handoff Demo T-012 claude --summary "후보 완료" --run-tests
+py -3 scripts/workspace.py review Demo T-012 codex --from claude
+```
+
+**통합 기준:** 깨끗한 후보 SHA에서 실제 테스트 통과 → 필요 시 독립 리뷰 → 사람 승인. `review`는 detached checkout이지 파일 쓰기 권한을 제한하는 기능은 아니다. 공장은 merge/push를 자동 수행하지 않는다.
 
 ## 위치
 
@@ -87,3 +112,7 @@ py -3 scripts/workspace.py cold-start-pack MI_Planner       # Git clone 기반 �
 - 공장에는 가상 데이터와 공통 개발 지침만 둔다. `runs/`, `handoffs/`, 로컬 등록 및 작업 worktree는 Git에서 제외하거나 공장 저장소 밖에 둔다.
 - 회사 정책·사내 LLM의 실제 기능이 공장 기능보다 우선한다. Claude/Codex/Orca 등 특정 도구는 필수가 아니다.
 - 공개 Git 이력에는 과거 문서/경로가 남아 있을 수 있다. 현재 파일을 수정해도 이전 커밋 기록은 자동 삭제되지 않는다.
+
+## 추가 자료
+
+[인터랙티브 HTML 원본](WORKSPACE_GUIDE.html)은 선택 사항이다. 위 README만으로 설치·작업·검증 흐름을 확인할 수 있다.
