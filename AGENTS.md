@@ -15,6 +15,7 @@
 - Legacy는 `inspect-legacy`로 먼저 읽기 전용 진단한다. `new-project --mode inplace`는 변경 목록을 보여준 후 명시적 승인이 있어야 한다.
 
 ## 완료 기준
+- UI/UX는 기본 Premium, 명시적으로 '단정하게' 요청 시 Simple. GUI 디자인 작업은 `skills/design-premium/SKILL.md` 또는 `skills/design-simple/SKILL.md` 중 하나만 읽고 해당 경로를 사용한다.
 - GUI 신규·변경 시 실제 실행 스크린샷(합성 데이터만)을 README에 상대경로로 직접 표시하고 번호별 사용법을 갱신한다. 캡처 불가 시 미검증을 명시한다.
 - `python -m unittest discover -s tests -v`를 통과한다. 명령·결과·커밋 SHA·미실행을 기록한다.
 - 공장 운영 흐름(역할·검토)은 `docs/WORKFLOW.md`를 본다.

@@ -9,6 +9,8 @@ import web_launcher as app
 class Fixture(app.Api):
     def _projects(self):
         return [{"name": "Demo", "path": "../Demo"}]
+    def project_metadata(self, paths):
+        return {"ok": True, "items": {p: {"branch": "main", "state": "clean", "changed": 0} for p in paths}}
 
 errors = []
 window = webview.create_window("Workspace GUI smoke", html=app.HTML.read_text(encoding="utf-8"),
@@ -23,9 +25,9 @@ def check():
             time.sleep(.2)
         else:
             raise RuntimeError("JavaScript bridge did not become ready")
-        assert window.evaluate_js("document.querySelectorAll('.mode').length") == 4
+        assert window.evaluate_js("document.querySelectorAll('.nav').length") == 4
         assert window.evaluate_js("document.getElementById('project').value") == "../Demo"
-        window.evaluate_js("document.querySelector('.mode[data-mode=fresh]').click()")
+        window.evaluate_js("document.querySelector('.nav[data-mode=fresh]').click()")
         assert window.evaluate_js("!document.getElementById('nameRow').hidden")
     except Exception as exc:
         errors.append(str(exc))

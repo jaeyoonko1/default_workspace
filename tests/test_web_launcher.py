@@ -48,6 +48,21 @@ class BridgeTests(unittest.TestCase):
                 self.assertEqual(cli.call_args.args[0], "new-project")
                 self.assertFalse(api.confirm_legacy(r["token"])["ok"])
 
+    def test_metadata_read_only_and_bound(self):
+        api = w.Api()
+        self.assertFalse(api.project_metadata(["/not-selected"])["ok"])
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp)
+            w.core.ws.git("init", repo=path)
+            (path / "untracked.txt").write_text("demo", encoding="utf-8")
+            before = w.core.ws.git("status", "--porcelain", repo=path).stdout
+            with patch.object(api, "_projects", return_value=[{"path": str(path), "name": "Demo"}]):
+                r = api.project_metadata([str(path)])
+                self.assertTrue(r["ok"], r)
+                self.assertEqual(r["items"][str(path)]["state"], "dirty")
+                self.assertEqual(r["items"][str(path)]["changed"], 1)
+            self.assertEqual(w.core.ws.git("status", "--porcelain", repo=path).stdout, before)
+
     def test_launch_failure_retains_recovery_actions(self):
         api = w.Api()
         with patch.object(w, "clipboard", side_effect=OSError("clipboard")), \

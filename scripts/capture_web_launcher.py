@@ -8,17 +8,18 @@ HTML = (ROOT / "ui/launcher.html").read_text(encoding="utf-8")
 OUT = ROOT / "docs/assets"
 OUT.mkdir(parents=True, exist_ok=True)
 MOCK = """window.pywebview={api:{
- projects:async()=>({ok:true,items:[{name:'Demo',path:'../Demo'}]}),
+ projects:async()=>({ok:true,items:[{name:'Demo',path:'../Demo'},{name:'Sample_UI',path:'../Sample_UI'},{name:'Legacy_Demo',path:'../Legacy_Demo'},{name:'Tools',path:'../Tools'}]}),
+ project_metadata:async(paths)=>({ok:true,items:Object.fromEntries(paths.map((x,i)=>[x,{branch:i===2?'dev':'main',state:i===0?'dirty':'clean',changed:i===0?3:0,commit:1796083200-i*86400}]))}),
  choose_folder:async(kind)=>({ok:true,path:kind==='source'?'../OldCode':'../Demo',items:[{name:'Demo',path:'../Demo'}]}),
  start:async(req)=>({ok:true,pending:true,report:'Synthetic inspection report',token:'sample'}),
  cancel_legacy:async()=>({ok:true}),
  confirm_legacy:async()=>({ok:true,path:'../NewApp',message:'Synthetic success',log:'No command executed'})
 }}"""
 cases = [
-    ("existing", "existing", [".mode.active", "#project", ".segments", "#task", "#start"]),
-    ("new", "fresh", [".mode.active", "#name", "#test", "#start"]),
-    ("legacy", "legacy", [".mode.active", "#name", "#source", "#start"]),
-    ("isolated", "isolated", [".mode.active", "#project", "#owner", "#ux", "#task", "#start"]),
+    ("existing", "existing", [".nav.active", "#projectList", ".segments", "#task", "#start"]),
+    ("new", "fresh", [".nav.active", "#name", "#test", "#start"]),
+    ("legacy", "legacy", [".nav.active", "#name", "#source", "#start"]),
+    ("isolated", "isolated", [".nav.active", "#projectList", "#owner", "#ux", "#task", "#start"]),
 ]
 with sync_playwright() as p:
     exe = shutil.which("google-chrome") or shutil.which("chromium")
@@ -29,10 +30,17 @@ with sync_playwright() as p:
     page.evaluate(MOCK)
     page.set_content(HTML)
     page.wait_for_function("!document.getElementById('start').disabled")
+    page.wait_for_function("document.querySelectorAll('.projectitem').length === 4 && document.querySelector('.gitstate.dirty') !== null")
+    page.locator("#projectSearch").fill("Sample_UI")
+    assert page.locator(".projectitem").count() == 1
+    page.locator(".projectitem").click()
+    assert page.locator("#project").input_value() == "../Sample_UI"
+    page.locator("#projectSearch").fill("")
+    page.locator(".projectitem").first.click()
     page.locator('[data-agent="Claude Code"]').click()
     page.locator("#task").fill("샘플 프로그램의 검색 속도를 개선하고 회귀 테스트를 실행해 줘.")
     for name, mode, markers in cases:
-        page.locator(f'.mode[data-mode="{mode}"]').click()
+        page.locator(f'.nav[data-mode="{mode}"]').click()
         if mode in ("fresh", "legacy"):
             page.locator("#name").fill("NewApp" if mode == "fresh" else "Modernized")
         if mode == "legacy":
@@ -56,7 +64,7 @@ with sync_playwright() as p:
         page.screenshot(path=str(OUT / f"launcher-{name}.png"), full_page=True)
         page.evaluate("document.querySelectorAll('.shot-marker').forEach(x=>x.remove())")
     # Verify actual UI consent flow without executing any commands.
-    page.locator('.mode[data-mode="legacy"]').click()
+    page.locator('.nav[data-mode="legacy"]').click()
     page.locator("#start").click()
     page.locator("#cancel").click()
     page.wait_for_function("!document.getElementById('start').disabled")

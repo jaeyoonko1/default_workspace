@@ -9,6 +9,7 @@ import sys
 import threading
 import uuid
 from functools import wraps
+from concurrent.futures import ThreadPoolExecutor
 
 import launcher as core
 
@@ -50,6 +51,35 @@ def spawn_terminal(agent, path):
                      creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0))
 
 
+def project_metadata(path: Path):
+    """Read-only status; do not fetch, write index, or invoke a configured fsmonitor."""
+    command = ["git", "--no-optional-locks", "-c", "core.fsmonitor=false", "-C", str(path)]
+    env = dict(os.environ, GIT_NO_LAZY_FETCH="1", GIT_TERMINAL_PROMPT="0")
+    def git(*args):
+        return subprocess.run(command + list(args), capture_output=True, check=True,
+                              timeout=3, env=env, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
+    try:
+        raw = git("status", "--porcelain=v2", "--branch", "-z", "--untracked-files=normal")
+        records = raw.split(b"\0")
+        branch, count, skip = "—", 0, False
+        for record in records:
+            if skip:
+                skip = False
+                continue
+            if record.startswith(b"# branch.head "):
+                branch = record[len(b"# branch.head "):].decode("utf-8", "replace")
+            elif record.startswith((b"1 ", b"2 ", b"u ", b"? ")):
+                count += 1
+                skip = record.startswith(b"2 ")
+        try:
+            commit = int(git("log", "-1", "--format=%ct").strip())
+        except (subprocess.SubprocessError, ValueError):
+            commit = None
+        return {"branch": branch, "state": "dirty" if count else "clean", "changed": count, "commit": commit}
+    except (OSError, subprocess.SubprocessError):
+        return {"branch": "—", "state": "unknown", "changed": None, "commit": None}
+
+
 class Api:
     def __init__(self):
         self._lock = threading.RLock()
@@ -68,6 +98,20 @@ class Api:
     @guarded
     def projects(self):
         return {"items": self._projects()}
+
+    def project_metadata(self, paths):
+        # Snapshot the allowed paths under lock, then release before slow reads.
+        try:
+            with self._lock:
+                allowed = {x["path"] for x in self._projects()}
+                if not isinstance(paths, list) or len(paths) > 8 or any(
+                        not isinstance(p, str) or p not in allowed for p in paths):
+                    raise ValueError("프로젝트 상태 조회 대상 오류")
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                data = dict(zip(paths, pool.map(project_metadata, map(Path, paths))))
+            return {"ok": True, "items": data}
+        except Exception as exc:
+            return {"ok": False, "error": str(exc)}
 
     @guarded
     def choose_folder(self, kind):

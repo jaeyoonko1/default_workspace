@@ -10,11 +10,11 @@ s = p.read_text(encoding="utf-8")
 begin, end = "<!-- LAUNCHER_SCREENSHOTS_BEGIN -->", "<!-- LAUNCHER_SCREENSHOTS_END -->"
 assert s.count(begin) == s.count(end) == 1
 block = """
-### Workspace Launcher — 실제 실행 화면
+### Premium Launcher — 실제 프런트엔드 화면
 
 ![기존 프로젝트 열기: 1 메뉴, 2 프로젝트, 3 실행 도구, 4 요청, 5 시작](docs/assets/launcher-existing.png)
 
-① 상단 **기존 프로젝트 열기** → ② 프로젝트 선택 → ③ 실행 도구 선택 → ④ 요청 입력 → ⑤ **프로젝트 열기**. 열린 터미널에서 복사된 프롬프트를 붙여넣는다.
+① 왼쪽 **기존 프로젝트** → ② 검색 가능한 목록에서 프로젝트 선택 → ③ 실행 도구 선택 → ④ 요청 입력 → ⑤ **프로젝트 열기**. 열린 터미널에서 복사된 프롬프트를 붙여넣는다.
 
 <details><summary>새 프로젝트 · Legacy 복제 · 격리 작업 화면 보기</summary>
 

@@ -9,36 +9,8 @@
 3. 프로젝트와 실행 도구를 선택하고 요청 입력 → **시작**. 열린 AI 터미널에 자동 복사된 프롬프트 붙여넣기.
 
 <!-- LAUNCHER_SCREENSHOTS_BEGIN -->
-
-### Workspace Launcher — 실제 실행 화면
-
-![기존 프로젝트 열기: 1 메뉴, 2 프로젝트, 3 실행 도구, 4 요청, 5 시작](docs/assets/launcher-existing.png)
-
-① 상단 **기존 프로젝트 열기** → ② 프로젝트 선택 → ③ 실행 도구 선택 → ④ 요청 입력 → ⑤ **프로젝트 열기**. 열린 터미널에서 복사된 프롬프트를 붙여넣는다.
-
-<details><summary>새 프로젝트 · Legacy 복제 · 격리 작업 화면 보기</summary>
-
-#### 새 프로젝트
-
-![새 프로젝트](docs/assets/launcher-new.png)
-
-① 새 프로젝트 → ② 이름 → ③ 실제 테스트 명령(선택) → ④ 생성하고 시작.
-
-#### Legacy 복제
-
-![Legacy 복제](docs/assets/launcher-legacy.png)
-
-① Legacy 복제 → ② 새 이름 → ③ 원본 폴더 선택 → ④ 진단하고 복제. 진단 로그를 확인 후 승인한다.
-
-#### 격리 작업
-
-![격리 작업](docs/assets/launcher-isolated.png)
-
-① 격리 작업 → ② 프로젝트 → ③ 작업 담당 → ④ UX 실험(선택) → ⑤ 요청 → ⑥ 격리 작업 시작.
-
-</details>
-
-*배포되는 HTML/CSS 프런트엔드를 Chromium에서 합성 데이터 및 모의 브리지로 실제 렌더링한 화면이다. Windows WebView2 앱 자체의 캡처와는 구분한다. 번호는 사용 순서 표시이며 실제 UI에는 없다.*
+### Premium Launcher
+검색 가능한 프로젝트 목록, 브랜치·변경 상태·최근 커밋, 실행 대상 미리보기, 단일 사이드바, 정교한 시각 디자인을 결합했다. 새로운 스크린샷은 CI 성공 후 반영된다.
 <!-- LAUNCHER_SCREENSHOTS_END -->
 
 | 하고 싶은 일 | 런처에서 누를 메뉴 |
@@ -49,6 +21,17 @@
 | Claude/Codex를 별도 작업 폴더에서 사용 | 격리 작업 / 병렬 개발 (각 독립 요청마다 한 번씩 시작) |
 
 기본 실행 도구는 **터미널만**이다. Claude Code/Codex를 선택하면 설치된 CLI를 열고, 외부 AI 사용 확인을 받는다. 승인된 회사 환경에서는 회사 도구를 직접 실행한다. 자동 프롬프트 전송이나 로그인/설치, push/merge는 하지 않는다. 격리 작업에는 최초 Git 커밋이 필요하다. 원본 미커밋 변경은 새 작업 폴더에 반영되지 않는다.
+
+## 디자인 스킬 — Claude Code / Codex 공용
+
+**최초 한 번 `04_install_design_skills.bat` 실행 후 에이전트 세션 재시작.** 설치는 로컬 복사만 하며 기존 사용자 스킬은 덮어쓰지 않는다.
+
+| 모드 | Claude Code | Codex | 자연어 |
+|---|---|---|---|
+| Premium (기본) | `/design-premium` | `$design-premium` | GUI 디자인 개선해줘 / design_premium |
+| Simple (명시 호출) | `/design-simple` | `$design-simple` | 단정하게 / 단정허게 / design_simple |
+
+각 모드는 세 가지 진입 경로를 지원한다: **audit** (기존 코드 분석), **image** (이미지 기반 개선), **interview** (인터뷰 → UX 고도화 → 디자인 확정). 자연어로 요청하면 경로를 선택한다. 신규 설계 인터뷰는 사용자 디자인 승인 후에만 구현한다. 상세: [두 스킬의 사용 예시](docs/DESIGN_SKILLS.md).
 
 ## 설치 및 보안
 
