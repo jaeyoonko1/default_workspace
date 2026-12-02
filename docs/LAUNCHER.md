@@ -1,17 +1,10 @@
 # Workspace Launcher
 
-Windows용 가벼운 Tkinter 진입점. 새 백엔드나 서버가 아니라 scripts/workspace.py를 호출한다.
+새 UI는 승인된 시안의 구조(밝은 사이드바, 네 개 작업 카드, 파도 그래픽, 정렬된 입력 행, 세그먼트, 정보 영역, 파란 CTA)를 HTML/CSS로 구현한다. 모든 탐색 버튼은 실제 모드에 연결되며 가짜 설정/리뷰 메뉴는 넣지 않는다.
 
-- 기존 Git 프로젝트는 로컬 등록 목록 및 공장과 같은 상위 폴더에서 발견한다. 파일 내용을 읽거나 등록하지 않고 바로 실행할 수 있다.
-- 새 프로젝트는 fresh, Legacy는 inspect-legacy → 사용자 승인 → copy만 제공한다. inplace는 기존 CLI에서 명시적 승인 후 사용한다.
-- 격리 작업은 개별 worktree 및 브리프를 만든다. 필요 시 UX 브리프를 추가하고 실제 요청을 새 브리프에 기록한다. 병렬 작업은 각 독립 요청을 반복 시작한다. 두 에이전트를 자동 조율하거나 리뷰·머지하지 않는다.
-- 기본 터미널 실행은 로컬이다. Claude/Codex는 사용자 선택 및 외부 AI 승인 확인 후 실행한다. 프로젝트 경로는 cwd로, 요청은 클립보드로 전달한다. 요청을 셸 명령에 보간하지 않는다.
-- 새 프로젝트 최초 커밋, 테스트 명령, 승인된 리뷰·통합은 프로젝트 자체 절차를 따른다. 실제 테스트는 기존 handoff 기능을 사용한다.
-- GUI는 Windows 우선이며 Linux는 지원 터미널이 있는 경우에 한해 실행 가능하다. Mac은 미검증.
-- 실제 Windows CLI 인증 및 외부 서비스 호출은 자동 테스트하지 않는다. 테스트는 합성 경로와 mocked CLI를 사용한다.
-
-## Visual design / 2026-12
-- Apple 기본 앱에서 영감을 받은 밝은 2-pane 구조: 왼쪽은 실제 작업 유형, 오른쪽은 선택한 모드의 입력·실행. 미구현 홈/리뷰/설정 메뉴는 넣지 않는다.
-- 기존 표준 라이브러리 Tkinter를 유지한다. rounded ttk 이미지 스타일, 한국어 글꼴 fallback, 세그먼트 선택, 작업 로그 접기, Ctrl+Enter 실행을 적용한다. OS별 창 장식은 다르다.
-- Legacy는 진단 결과 전체를 표시하는 확인 창을 거친다. 보안 승인과 자동 push/merge 금지 등 기존 계약은 동일하다.
-- 스크린샷은 합성 데이터로 자동 생성하고 README에서 바로 확인한다. 실제 Windows 인증 및 agent 실행은 별도 검증 대상이다.
+- `ui/launcher.html`: 자체 포함 HTML/CSS/JS, 외부 자산 없음, CSP 적용.
+- `scripts/web_launcher.py`: 로컬 pywebview JS API, 기존 launcher.py의 검증/CLI 호출을 재사용. 임의 셸 명령 노출 금지. 실제 실행 전 외부 AI 승인, Legacy 읽기 전용 진단 및 일회성 승인 토큰. 프로젝트 경로는 cwd로 전달.
+- `01_시작.bat`: 기본 WebView GUI. `02_install_launcher.bat`: 사용자 승인 후 의존성 설치. `03_legacy_launcher.bat`: 기존 Tkinter 유지.
+- 실제 후보 테스트, 리뷰, push/merge는 이전처럼 프로젝트 규칙 및 기존 CLI를 따른다. 자동 에이전트 오케스트레이션 없음.
+- CI: Windows 단위 테스트 + 실제 Edge WebView2/JS API smoke; 별도 Chromium 캡처에서 합성 프로젝트로 UI 상태 및 승인/취소 흐름 확인. 캡처는 실제 프런트엔드이며 실제 Windows 네이티브 캡처가 아니다.
+- 사내 소스 및 실제 경로는 외부 저장소에 넣지 않는다. 외부 AI는 승인된 환경에서만 사용한다. GUI 패키지 설치와 WebView2 런타임 배포는 조직 정책에 따른다.

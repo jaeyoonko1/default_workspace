@@ -4,41 +4,15 @@
 
 ## Windows — 사용법은 딱 3단계
 
-1. 저장소 폴더의 **`01_시작.bat`** 더블클릭 (Python 3.11+ / Git 필요).
+1. 최초 1회 **`02_install_launcher.bat`** 실행 (승인 후 pywebview 설치; Python 3.11+ / Git / Edge WebView2 Runtime 필요). 이후 **`01_시작.bat`** 더블클릭.
 2. **기존 프로젝트 열기 / 새 프로젝트 / Legacy 복제 / 격리 작업** 중 선택.
 3. 프로젝트와 실행 도구를 선택하고 요청 입력 → **시작**. 열린 AI 터미널에 자동 복사된 프롬프트 붙여넣기.
 
 <!-- LAUNCHER_SCREENSHOTS_BEGIN -->
+### Workspace Launcher — 새 HTML/CSS UI
+실제 프런트엔드의 새 캡처는 CI 검증 후 이 위치에 표시된다. 이전 Tkinter 이미지는 새 디자인으로 표시하지 않는다.
 
-### Workspace Launcher — 실제 실행 화면
-
-![기존 프로젝트 열기: 1 메뉴, 2 프로젝트, 3 실행 도구, 4 요청, 5 시작](docs/assets/launcher-existing.png)
-
-① 왼쪽 **기존 프로젝트** → ② 프로젝트 선택 → ③ 실행 도구 선택 → ④ 요청 입력 → ⑤ **프로젝트 열기**. 열린 터미널에서 복사된 프롬프트를 붙여넣는다.
-
-<details><summary>새 프로젝트 · Legacy 복제 · 격리 작업 화면 보기</summary>
-
-#### 새 프로젝트
-
-![새 프로젝트](docs/assets/launcher-new.png)
-
-① 새 프로젝트 → ② 이름 → ③ 실제 테스트 명령(선택) → ④ 생성하고 시작.
-
-#### Legacy 복제
-
-![Legacy 복제](docs/assets/launcher-legacy.png)
-
-① Legacy 복제 → ② 새 이름 → ③ 원본 폴더 선택 → ④ 진단하고 복제. 진단 로그를 확인 후 승인한다.
-
-#### 격리 작업
-
-![격리 작업](docs/assets/launcher-isolated.png)
-
-① 격리 작업 → ② 프로젝트 → ③ 작업 담당 → ④ UX 실험(선택) → ⑤ 요청 → ⑥ 격리 작업 시작.
-
-</details>
-
-*실제 Tkinter GUI를 Linux 가상 화면에서 합성 프로젝트로 캡처한 이미지. Windows에서는 글꼴·창 장식이 다를 수 있다. 번호는 캡처 후 추가했다. 승인된 디자인 시안에서 실제 제공 기능에 맞춰 메뉴를 구성했으며, macOS 자체 앱은 아니다.*
+상단 작업 카드 → 프로젝트 선택 → 실행 도구 → 요청 입력 → 오른쪽 아래 시작 버튼.
 <!-- LAUNCHER_SCREENSHOTS_END -->
 
 | 하고 싶은 일 | 런처에서 누를 메뉴 |
@@ -49,6 +23,12 @@
 | Claude/Codex를 별도 작업 폴더에서 사용 | 격리 작업 / 병렬 개발 (각 독립 요청마다 한 번씩 시작) |
 
 기본 실행 도구는 **터미널만**이다. Claude Code/Codex를 선택하면 설치된 CLI를 열고, 외부 AI 사용 확인을 받는다. 승인된 회사 환경에서는 회사 도구를 직접 실행한다. 자동 프롬프트 전송이나 로그인/설치, push/merge는 하지 않는다. 격리 작업에는 최초 Git 커밋이 필요하다. 원본 미커밋 변경은 새 작업 폴더에 반영되지 않는다.
+
+## 설치 및 보안
+
+- GUI는 pywebview 6.2.1 + Windows Edge WebView2를 사용한다. 첫 실행 전 승인된 패키지 설치 필요. 앱은 로컬 인라인 HTML을 로드하고 서버·CDN·외부 웹 자산을 사용하지 않는다.
+- 회사 환경은 승인된 패키지 저장소 또는 검증된 wheelhouse로 `py -3 -m pip install --no-index --find-links <wheelhouse> -r requirements-launcher.txt` 설치. 외부 네트워크 연결을 자동 시도하지 않는다.
+- 기존 의존성 없는 Tkinter 런처는 `03_legacy_launcher.bat`으로 선택 실행 가능하다. 기본은 새 UI다.
 
 ## 상세 명령 / 고급 운영
 

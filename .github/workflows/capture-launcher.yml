@@ -4,8 +4,8 @@ on:
   push:
     branches: [main]
     paths:
-      - 'scripts/launcher.py'
-      - 'scripts/capture_launcher.py'
+      - 'ui/**'
+      - 'scripts/capture_web_launcher.py'
       - 'scripts/update_launcher_readme.py'
       - '.github/workflows/capture-launcher.yml'
 permissions:
@@ -17,22 +17,23 @@ jobs:
   capture:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-      - name: Install capture-only packages on disposable runner
+      - name: Install capture-only tooling on disposable runner
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq python3-tk python3-pil xvfb xauth imagemagick fonts-noto-cjk fonts-dejavu-core
-      - name: Render actual application using synthetic data
+          sudo apt-get install -y -qq fonts-noto-cjk
+          python -m pip install playwright
+      - name: Render production HTML and exercise controls with synthetic bridge
         run: |
-          xvfb-run -a -s "-screen 0 1280x960x24" /usr/bin/python3 scripts/capture_launcher.py
-          /usr/bin/python3 scripts/update_launcher_readme.py
+          python scripts/capture_web_launcher.py
+          python scripts/update_launcher_readme.py
       - name: Commit only documentation screenshots and README
         run: |
           git add -- README.md docs/assets/launcher-existing.png docs/assets/launcher-new.png docs/assets/launcher-legacy.png docs/assets/launcher-isolated.png
           if git diff --cached --quiet; then exit 0; fi
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git commit -m '[DOCS] Refresh actual launcher screenshots'
+          git commit -m '[DOCS] Refresh WebView launcher screenshots'
           git push origin HEAD:main
