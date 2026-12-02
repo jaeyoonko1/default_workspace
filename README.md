@@ -2,7 +2,7 @@
 
 **집·회사 공용 AI 개발 공장** · Claude Code / Codex / 승인된 사내 에이전트
 
-![default_workspace — 구조 및 작업별 사용 흐름](docs/assets/workspace-preview.svg)
+![default_workspace — 구조 및 작업별 사용 흐름](docs/assets/workspace-guide.png)
 
 > 에이전트를 자동 실행하는 플랫폼이 아니라, 독립 프로젝트 생성 · 규칙 배포 · 작업 격리 · 검증을 위한 가벼운 CLI다. 작은 수정은 프로젝트에서 바로 진행한다.
 
