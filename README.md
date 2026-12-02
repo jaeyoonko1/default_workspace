@@ -1,46 +1,27 @@
 # default_workspace
 
-**집·회사 공용 AI 개발 공장** · Claude Code / Codex / 승인된 사내 에이전트
+**개발할 프로젝트를 고르고, 바로 시작하세요.**
 
-![default_workspace — 구조 및 작업별 사용 흐름](docs/assets/workspace-guide.png)
+## Windows — 사용법은 딱 3단계
 
-> 에이전트를 자동 실행하는 플랫폼이 아니라, 독립 프로젝트 생성 · 규칙 배포 · 작업 격리 · 검증을 위한 가벼운 CLI다. 작은 수정은 프로젝트에서 바로 진행한다.
+1. 저장소 폴더의 **`01_시작.bat`** 더블클릭 (Python 3.11+ / Git 필요).
+2. **기존 프로젝트 열기 / 새 프로젝트 / Legacy 복제 / 격리 작업** 중 선택.
+3. 프로젝트와 실행 도구를 선택하고 요청 입력 → **시작**. 열린 AI 터미널에 자동 복사된 프롬프트 붙여넣기.
 
-[상세 기술 평가](docs/HARNESS_REVIEW_2026-12.md) · [전체 작업 규약](docs/WORKFLOW.md)
-
-## 30초 사용법
-
-**공장 루트에서 실행** (Windows / Python 3.11+ / Git). 이미 등록된 프로젝트는 2단계부터 시작한다.
-
-| 상황 | 명령 / 다음 행동 |
+| 하고 싶은 일 | 런처에서 누를 메뉴 |
 |---|---|
-| ① 처음 설치 | `py -3 scripts/workspace.py doctor` |
-| ② 새 프로젝트 | `py -3 scripts/workspace.py new-project` |
-| ② 기존 Git 등록 | `py -3 scripts/workspace.py register-project Demo --path "../Demo"` |
-| ③ 일반 버그·기능 | 프로젝트 루트에서 에이전트 하나를 직접 실행 → 수정 → 테스트 |
-| ③ UX 실험 | `py -3 scripts/workspace.py start Demo U-001 claude --ux` |
-| ③ 독립 구현 | `py -3 scripts/workspace.py start Demo T-012 claude` |
-| ④ 후보 검증 | 구현 worktree에서 커밋 → 공장 루트에서 `handoff --run-tests` |
-| ⑤ 중요 변경 검토 | `py -3 scripts/workspace.py review Demo T-012 codex --from claude` |
+| 기존 프로젝트 이어서 개발 | 기존 프로젝트 열기 (기본값; 형제 Git 폴더 자동 검색) |
+| 처음부터 개발 | 새 프로젝트 |
+| 기존 코드 원본을 보존하고 개선 | Legacy 복제 → 진단 확인 → 승인 |
+| Claude/Codex를 별도 작업 폴더에서 사용 | 격리 작업 / 병렬 개발 (각 독립 요청마다 한 번씩 시작) |
 
-새 프로젝트는 첫 커밋이 있어야 `start` 가능하다. `start`가 출력하는 작업 폴더에서 에이전트를 직접 실행하고, 생성된 `runs/...-PROMPT.md`를 전달한다. `handoff --run-tests` 전 실제 테스트 명령을 등록한다.
+기본 실행 도구는 **터미널만**이다. Claude Code/Codex를 선택하면 설치된 CLI를 열고, 외부 AI 사용 확인을 받는다. 승인된 회사 환경에서는 회사 도구를 직접 실행한다. 자동 프롬프트 전송이나 로그인/설치, push/merge는 하지 않는다. 격리 작업에는 최초 Git 커밋이 필요하다. 원본 미커밋 변경은 새 작업 폴더에 반영되지 않는다.
 
-### 일상 운영: 실제 복사 가능한 명령
+![개발 공장의 구조 및 작업 흐름](docs/assets/workspace-guide.png)
 
-```powershell
-# 처음 한 번: 등록 (테스트 명령은 실제 프로젝트에 맞게)
-py -3 scripts/workspace.py register-project Demo --path "../Demo" --test-command "python -m unittest discover -s tests"
+## 상세 명령 / 고급 운영
 
-# 중요한 변경: 기준 HEAD에서 별도 worktree 생성
-py -3 scripts/workspace.py start Demo T-012 claude
-# 출력된 worktree에서 에이전트 실행 → 브리프 → 수정 → 테스트 → 커밋
-
-# 공장 루트에서 후보 검증 후, 필요할 때만 독립 리뷰
-py -3 scripts/workspace.py handoff Demo T-012 claude --summary "후보 완료" --run-tests
-py -3 scripts/workspace.py review Demo T-012 codex --from claude
-```
-
-**통합 기준:** 깨끗한 후보 SHA에서 실제 테스트 통과 → 필요 시 독립 리뷰 → 사람 승인. `review`는 detached checkout이지 파일 쓰기 권한을 제한하는 기능은 아니다. 공장은 merge/push를 자동 수행하지 않는다.
+아래 CLI는 자동화 및 문제 진단용이다. 평소에는 런처만 사용해도 된다. [기술 평가](docs/HARNESS_REVIEW_2026-12.md) · [작업 규약](docs/WORKFLOW.md)
 
 ## 위치
 
