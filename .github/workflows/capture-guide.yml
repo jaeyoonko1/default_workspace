@@ -1,0 +1,55 @@
+name: Capture workspace guide
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/capture-guide.yml'
+      - 'WORKSPACE_GUIDE.html'
+permissions:
+  contents: write
+concurrency:
+  group: workspace-guide-capture
+  cancel-in-progress: true
+jobs:
+  capture:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Render local HTML with Chrome
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! fc-list :lang=ko | grep -q .; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq fonts-noto-cjk
+          fi
+          mkdir -p docs/assets
+          google-chrome --headless --no-sandbox --disable-dev-shm-usage --disable-background-networking --hide-scrollbars --force-device-scale-factor=1 --window-size=1280,960 --virtual-time-budget=1200 --screenshot="$PWD/docs/assets/workspace-guide.png" "file://$PWD/WORKSPACE_GUIDE.html"
+          test -s docs/assets/workspace-guide.png
+          python3 - <<'PY'
+          from pathlib import Path
+          import struct
+          p = Path("docs/assets/workspace-guide.png")
+          with p.open("rb") as f:
+              h = f.read(24)
+          assert h[:8] == b"\x89PNG\r\n\x1a\n"
+          w, h = struct.unpack(">II", h[16:24])
+          assert w >= 1000 and h >= 700
+          readme = Path("README.md")
+          s = readme.read_text(encoding="utf-8")
+          s = s.replace("](docs/assets/workspace-preview.svg)", "](docs/assets/workspace-guide.png)", 1)
+          readme.write_text(s, encoding="utf-8")
+          PY
+      - name: Commit only the preview and README
+        shell: bash
+        run: |
+          set -euo pipefail
+          git add -- docs/assets/workspace-guide.png README.md
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m '[DOCS] Refresh rendered workspace guide preview'
+          git push origin HEAD:main
