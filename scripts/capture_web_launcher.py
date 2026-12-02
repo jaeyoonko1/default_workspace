@@ -53,11 +53,12 @@ with sync_playwright() as p:
         page.evaluate("document.activeElement.blur()")
         assert page.locator("#start").is_visible()
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        assert page.evaluate("Array.from(document.querySelectorAll('.nav')).every(x=>x.getBoundingClientRect().height<=48)")
         page.evaluate("""selectors=>{document.querySelectorAll('.shot-marker').forEach(x=>x.remove());
           selectors.forEach((s,i)=>{const r=document.querySelector(s).getBoundingClientRect();
           const el=document.createElement('span');el.className='shot-marker';el.textContent=i+1;
-          Object.assign(el.style,{position:'absolute',left:(r.right+scrollX-23)+'px',
-          top:(r.top+scrollY+3)+'px',width:'24px',height:'24px',borderRadius:'50%',
+          Object.assign(el.style,{position:'absolute',left:(r.right+scrollX-12)+'px',
+          top:(r.top+scrollY-8)+'px',width:'24px',height:'24px',borderRadius:'50%',
           display:'grid',placeItems:'center',background:'#1768e5',color:'white',
           font:'bold 14px sans-serif',border:'2px solid white',zIndex:99,pointerEvents:'none'});
           document.body.append(el)})}""", markers)
