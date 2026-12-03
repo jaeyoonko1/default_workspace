@@ -2,8 +2,22 @@
 
 두 모드는 공통 업무 흐름과 QA를 공유하며 시각적 강도만 다르다. 공식 Agent Skills 이름 규격은 하이픈만 허용하므로 실제 이름은 `design-premium`, `design-simple`, 자연어 별칭은 `design_premium`, `design_simple`이다.
 
-## 설치
-`04_install_design_skills.bat` 실행 후 Claude Code/Codex를 재시작. 설치 위치: ~/.claude/skills 및 ~/.agents/skills. 네트워크 없음, 기존 파일 덮어쓰기 없음. 동일 파일이면 건너뛰고 충돌이면 중단한다. 특정 에이전트만 설치하려면 `py -3 scripts/install_design_skills.py --agent codex --apply`. 기본 dry-run은 --apply 없이 실행. 기존 전역 AGENTS.md/CLAUDE.md는 수정하지 않는다.
+## 설치 / 업데이트
+최신 저장소에서 **`04_install_design_skills.bat` 더블클릭 → 변경 계획 확인 → Y → 에이전트 재시작**. 최초 설치와 업데이트 모두 같은 파일을 사용한다.
+- 설치 경로: `~/.claude/skills`, `~/.agents/skills`. 네트워크 없음. 동일 파일이면 건너뛴다.
+- 기존 스킬이 다르면 `--update`를 명시한 경우에만 기존 폴더 전체를 `~/.claude/design-skill-backups` 또는 `~/.agents/design-skill-backups` 아래 `<이름>.backup-<시각>-<ID>`로 이동 후 교체한다. 백업을 활성 스킬 폴더 밖에 두어 중복 로딩을 방지한다. 기존 사용자 변경도 백업에 남지만 새 버전에 자동 병합하지 않는다.
+- 복구: 에이전트를 종료하고 활성 스킬 폴더를 별도 위치로 이동한 다음 원하는 백업 폴더를 원래 이름으로 되돌린다. 백업은 자동 삭제하지 않는다.
+- 기본 명령은 dry-run: `py -3 scripts/install_design_skills.py --update`. 특정 에이전트만 업데이트: `py -3 scripts/install_design_skills.py --agent codex --apply --update`. `--update` 없이는 기존 충돌에 중단한다. 기존 전역 AGENTS.md/CLAUDE.md는 수정하지 않는다.
+- 각 스킬은 staging 후 교체하고 실패하면 원본 복구를 시도한다. 후속 스킬에서 실패해도 앞서 성공한 설치는 유지되며 경로가 출력된다.
+
+## 구성 (두 스킬 모두 독립 실행)
+| 파일 | 목적 |
+|---|---|
+| SKILL.md | 모드, 호출 조건, 경로 선택 |
+| references/workflow.md | 동일한 audit/image/interview, 12개 UX 체크, 승인·검증 규칙 |
+| references/visual.md | 모드별 구체적인 토큰 및 컴포넌트 기준 |
+
+공통 workflow는 바이트 단위 동일성을 테스트한다. visual의 수치와 색상은 기본값이며 제품별 토큰과 승인된 시안을 우선한다. 인터뷰는 관련 질문 2~4개를 묶고, 열린 질문은 필요할 때만 하나씩 진행한다. 코드 감사는 가능한 경우 파일:줄 근거를 제시한다. 스킬 자체는 모델 지침이며, 실제 UI 설계 품질을 보장하는 강제 런타임은 아니다.
 
 ## 실제 프롬프트
 | 경로 | Premium | Simple |

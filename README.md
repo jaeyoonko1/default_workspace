@@ -52,14 +52,14 @@
 
 ## 디자인 스킬 — Claude Code / Codex 공용
 
-**최초 한 번 `04_install_design_skills.bat` 실행 후 에이전트 세션 재시작.** 설치는 로컬 복사만 하며 기존 사용자 스킬은 덮어쓰지 않는다.
+**설치/업데이트: `04_install_design_skills.bat` 더블클릭 → 변경 계획 확인 → Y → 에이전트 재시작.** 로컬 복사만 수행하며 변경된 기존 스킬은 활성 검색 폴더 밖에 전체 백업한다.
 
 | 모드 | Claude Code | Codex | 자연어 |
 |---|---|---|---|
 | Premium (기본) | `/design-premium` | `$design-premium` | GUI 디자인 개선해줘 / design_premium |
 | Simple (명시 호출) | `/design-simple` | `$design-simple` | 단정하게 / 단정허게 / design_simple |
 
-각 모드는 세 가지 진입 경로를 지원한다: **audit** (기존 코드 분석), **image** (이미지 기반 개선), **interview** (인터뷰 → UX 고도화 → 디자인 확정). 자연어로 요청하면 경로를 선택한다. 신규 설계 인터뷰는 사용자 디자인 승인 후에만 구현한다. 상세: [두 스킬의 사용 예시](docs/DESIGN_SKILLS.md).
+각 모드는 세 가지 진입 경로를 지원한다: **audit** (기존 코드 분석), **image** (이미지 기반 개선), **interview** (인터뷰 → UX 고도화 → 디자인 확정). 자연어로 요청하면 경로를 선택한다. 신규 설계 인터뷰는 관련 질문 2~4개를 묶어 진행하고 사용자 디자인 승인 후에만 구현한다. 두 스킬은 12개 UX 점검, 파일:줄 근거, 모드별 시각 토큰, Visual QA를 제공한다. 상세: [두 스킬의 사용 예시](docs/DESIGN_SKILLS.md).
 
 ## 설치 및 보안
 

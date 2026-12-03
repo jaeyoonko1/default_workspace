@@ -3,6 +3,7 @@ on:
   push:
     paths:
       - 'scripts/**'
+      - 'skills/**'
       - 'ui/**'
       - 'requirements-launcher.txt'
       - 'tests/**'

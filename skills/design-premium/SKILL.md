@@ -14,4 +14,4 @@ Maximize both visual polish and daily usability; neither is a tradeoff target. U
 - Image: analyze actual reference/baseline, improve IA and reproduce meaningful visual details.
 - New design: interview iteratively, refine and get explicit design approval before implementation.
 
-Read [workflow](references/workflow.md) for the selected route and its approval/QA gates. Do not run unrelated routes or load unnecessary context. If user says "단정하게", "단정허게", or explicitly invokes design_simple/design-simple, use simple instead.
+Read [workflow](references/workflow.md) for the selected route and approval/QA gates, and [visual](references/visual.md) for concrete visual/component criteria when designing or reviewing a screen. Do not run unrelated routes or load unnecessary context. If user says "단정하게", "단정허게", or explicitly invokes design_simple/design-simple, use simple instead.
